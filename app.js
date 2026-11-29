@@ -22,7 +22,7 @@ function ex(names, sets, repMin, repMax, o = {}) {
   return { id: uid(), names, name: names[0], sets, repMin, repMax, inc: o.inc ?? 5, rest: o.rest ?? 90,
     notes: o.notes ?? '', startW: o.startW ?? null };
 }
-const BASIC = { rest: 150 }; // básicos: 2–3 min
+const BASIC = { rest: 150, basic: true }; // básicos: 2–3 min
 function cardio(name, weekday, desc, mins, options) {
   return { id: uid(), name, weekday, kind: 'cardio', exercises: [], cardio: { desc, mins, options } };
 }
@@ -81,7 +81,7 @@ function load() {
   if (!S || !Array.isArray(S.days) || (!S.program && !(S.sessions || []).length)) S = defaultState();
   S.settings = Object.assign({ rest: 90, bar: 45 }, S.settings);
   S.sessions ||= [];
-  for (const d of S.days) { d.kind ||= 'weights'; for (const c of d.exercises) c.names ||= [c.name]; }
+  for (const d of S.days) { d.kind ||= 'weights'; for (const c of d.exercises) { c.names ||= [c.name]; c.basic ??= c.rest >= 150; } }
 }
 
 // ---------- programa por bloques ----------
@@ -180,8 +180,9 @@ const sessionLine = (s, st) => s.kind === 'cardio' ? `${esc(s.activity || 'Cardi
 let tab = 'hoy', progKey = null, progMetric = 'e1rm';
 
 function render() {
-  const views = { hoy: S.active ? viewWorkout : viewToday, rutina: viewRoutine, progreso: viewProgress, ajustes: viewSettings };
+  const views = { hoy: S.active ? viewWorkout : viewToday, rutina: viewRoutine, cuerpo: viewBody, progreso: viewProgress, ajustes: viewSettings };
   $('view').innerHTML = views[tab]();
+  if (tab === 'cuerpo') fillPhotos();
   document.querySelectorAll('.tabs button').forEach(b => {
     b.classList.toggle('on', b.dataset.tab === tab);
     b.classList.toggle('live', b.dataset.tab === 'hoy' && !!S.active);
@@ -227,8 +228,10 @@ function viewToday() {
   }).join('');
   return `<p class="muted small" style="margin:4px 0 0">${new Date().toLocaleDateString('es-DO', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
     ${lbl ? `<p class="small" style="margin:2px 0 0;color:var(--accent2)">${lbl}</p>` : ''}
+    ${todayExtras()}
     <h1>${scheduled ? 'Hoy toca' : 'Siguiente sesión'}</h1>
     ${card}
+    ${challengeCard()}
     ${others ? `<p class="muted small">¿Otra sesión?</p><div class="chips">${others}</div>` : ''}
     ${recent ? `<h2>Últimos entrenos</h2><div class="card"><ul class="exlist">${recent}</ul></div>` : ''}`;
 }
@@ -275,9 +278,10 @@ function viewWorkout() {
         <td><button class="chk" data-a="done" data-e="${i}" data-s="${j}">✓</button></td></tr>`).join('');
     const last = lastSummary(e.key);
     return `<div class="card ex-card">
-      <div class="row between"><h3>${esc(e.name)}</h3><span class="pill">${e.cfg.repMin}–${e.cfg.repMax} · ⏱ ${mmss(e.cfg.rest)}</span></div>
+      <div class="row between"><h3>${B().challenge?.key === e.key ? '🎯 ' : ''}${esc(e.name)}</h3><span class="pill">${e.cfg.repMin}–${e.cfg.repMax} · ⏱ ${mmss(e.cfg.rest)}</span></div>
       <div class="sug ${e.sug.type}">${esc(e.sug.msg)}</div>
       ${last ? `<div class="muted small">${esc(last)}</div>` : ''}
+      ${warmupHTML(e)}
       ${e.cfg.notes ? `<div class="small" style="margin-top:4px">📝 ${esc(e.cfg.notes)}</div>` : ''}
       <table class="sets"><tr><th>#</th><th>Libras</th><th>Reps</th><th title="Reps en reserva">RIR</th><th></th></tr>${rows}</table>
       <div class="row wrap" style="margin-top:8px">
@@ -285,6 +289,7 @@ function viewWorkout() {
         <button class="btn sm" data-a="delset" data-e="${i}">− Serie</button>
         <button class="btn sm" data-a="plates" data-e="${i}">Discos</button>
         <button class="btn sm" data-a="restcfg" data-e="${i}">Descanso</button>
+        ${e.cfg.basic ? '' : `<button class="btn sm" data-a="swap" data-e="${i}">Cambiar</button>`}
       </div></div>`;
   }).join('');
   const done = a.exercises.reduce((n, e) => n + e.sets.filter(s => s.done).length, 0);
@@ -401,7 +406,16 @@ function viewRoutine() {
     <div class="card" style="margin-top:16px"><h3>¿Cómo sube el peso?</h3><p class="small muted" style="margin-bottom:0">
     <b>Doble progresión.</b> Con el mismo peso buscas +1 rep por serie cada sesión. Cuando completas el tope del rango en <b>todas</b> las series,
     la app sube el peso (+5 lb torso, +10 lb pierna) y vuelves al mínimo. Si dos sesiones seguidas no llegas al mínimo, baja ~10%.
-    Básicos: descanso 2:30 y 1–3 reps en reserva. Accesorios: 1:30 y 0–2 en reserva. En déficit, mantener la fuerza ya es ganar.</p></div>`;
+    Básicos: descanso 2:30 y 1–3 reps en reserva. Accesorios: 1:30 y 0–2 en reserva. En déficit, mantener la fuerza ya es ganar.</p></div>
+    <div class="card"><h3>Reglas contra el aburrimiento</h3><ul class="small muted" style="padding-left:18px;margin:6px 0 0">
+      <li><b>Menú libre:</b> en el entreno, toca <b>Cambiar</b> para usar otro accesorio de la misma fila. Los básicos no se tocan.</li>
+      <li><b>Reto de la semana:</b> en Hoy, supera tu mejor marca de un ejercicio (1 rep más o 5 lb más).</li>
+      <li><b>Superseries</b> en accesorios cuando tengas poco tiempo.</li>
+      <li>Cardio el mismo día que pesas: siempre <b>después</b>. Nunca HIIT el día antes de pierna.</li></ul></div>
+    <div class="card" style="border-color:#5a2a2a"><h3>⚠️ Hombro y dolor de cabeza</h3><p class="small muted" style="margin:6px 0 0">
+      En los presses: cuello neutro, sin empujar la cabeza hacia adelante, y no aguantes la respiración mucho rato; exhala al subir.
+      Si el dolor en la parte de atrás de la cabeza aparece de golpe, es fuerte o se repite cada vez que haces fuerza, para esa sesión
+      y consúltalo con un médico antes de seguir subiendo cargas.</p></div>`;
 }
 
 function restOptions(sel) {
@@ -546,6 +560,7 @@ function viewProgress() {
       <button class="${progMetric === 'v' ? 'on' : ''}" data-a="metric" data-v="v">Volumen</button></div>
       ${lineChart(pts, 'lb')}</div>
     <div class="card"><h3>Historial</h3><ul class="exlist">${hist}</ul></div>
+    ${basicsCompare()}
     <h2>Volumen semanal total</h2><div class="card">${weeklyVolume()}<p class="muted small" style="margin:6px 0 0">Libras × reps de todas tus series por semana.</p></div>
     <h2>Entrenos</h2><div class="card"><ul class="exlist">${sessions}</ul></div>`;
 }
@@ -586,10 +601,11 @@ function viewSettings() {
       Abre esta página en <b>Safari</b> → botón <b>Compartir</b> → <b>Agregar a pantalla de inicio</b>. Se abrirá como una app, a pantalla completa y sin internet.<br><br>
       Tip: pon el teléfono fuera de modo silencio para oír el aviso del descanso. Para tus anillos, abre en el reloj la app Entrenamiento → <b>Fuerza tradicional</b>.</p></div>
     <div class="card"><button class="btn danger" data-a="reset">Borrar todos los datos</button></div>
-    <p class="muted small" style="text-align:center">Beast v2</p>`;
+    <p class="muted small" style="text-align:center">Beast v3</p>`;
 }
 async function exportData() {
-  const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
+  let photos = []; try { photos = await photoAll(); } catch {}
+  const blob = new Blob([JSON.stringify({ ...S, photos })], { type: 'application/json' });
   const name = `beast-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
   const file = new File([blob], name, { type: 'application/json' });
   try {
@@ -605,6 +621,8 @@ function importData(file) {
       const d = JSON.parse(rd.result);
       if (!Array.isArray(d.days) || !Array.isArray(d.sessions)) throw 0;
       if (!confirm(`Esto reemplaza tus datos actuales con el respaldo (${d.sessions.length} entrenos). ¿Continuar?`)) return;
+      const photos = d.photos || []; delete d.photos;
+      for (const p of photos) photoPut(p).catch(() => {});
       S = d; S.settings = Object.assign({ rest: 90, bar: 45 }, S.settings); S.active = null;
       save(); toast('Respaldo importado ✔'); render();
     } catch { toast('Ese archivo no es un respaldo válido de Beast.', true); }
@@ -681,6 +699,7 @@ document.addEventListener('click', e => {
     case 'restall': if (confirm(`¿Poner ${mmss(S.settings.rest)} de descanso en todos los ejercicios?`)) {
       for (const d of S.days) for (const c of d.exercises) c.rest = S.settings.rest; save(); toast('Descanso actualizado ✔'); } break;
     case 'export': exportData(); break;
+    default: bodyClick(A, el); break;
     case 'reset': if (confirm('¿Borrar TODO (rutina e historial)? Exporta un respaldo antes si lo quieres conservar.') && confirm('¿Seguro? Esto no se puede deshacer.')) {
       S = defaultState(); save(); render(); } break;
   }
@@ -699,6 +718,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
+  if (bodyChange(t)) return;
   if (t.id === 'progSel') { progKey = t.value; render(); }
   else if (t.id === 'setRest') { S.settings.rest = +t.value; save(); }
   else if (t.id === 'progStart' && t.value) { S.program.start = t.value; save(); render(); }
