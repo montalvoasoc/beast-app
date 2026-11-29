@@ -1,5 +1,5 @@
 // Funciona sin internet: sirve desde caché y actualiza en segundo plano.
-const CACHE = 'beast-v1';
+const CACHE = 'beast-v2';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
