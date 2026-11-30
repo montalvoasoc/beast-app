@@ -123,4 +123,8 @@ svg.chart .barr { fill: var(--accent); opacity: .85; }
 .toast { position: fixed; left: 16px; right: 16px; top: calc(env(safe-area-inset-top) + 12px); max-width: 600px; margin: 0 auto; background: var(--good); color: #032; font-weight: 700;
   padding: 12px 14px; border-radius: 12px; z-index: 60; text-align: center; }
 .qin { background: var(--card2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 16px; width: 96px; text-align: center; }
+.livebar { position: sticky; top: env(safe-area-inset-top); z-index: 15; display: flex; align-items: center; gap: 10px;
+  background: #1f1f25; border: 1px solid var(--accent); border-radius: 14px; padding: 8px 10px 8px 14px; margin-top: 4px; box-shadow: 0 6px 20px #0008; }
+.livebar .t { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.livebar .btn { padding: 12px 16px; font-weight: 800; }
 .hidden { display: none !important; }

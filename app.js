@@ -181,7 +181,7 @@ const sessionLine = (s, st) => s.kind === 'cardio' ? `${esc(s.activity || 'Cardi
 let tab = 'hoy', progKey = null, progMetric = 'e1rm';
 
 function render() {
-  const views = { hoy: S.active ? viewWorkout : viewToday, rutina: viewRoutine, cuerpo: viewBody, progreso: viewProgress, ajustes: viewSettings };
+  const views = { hoy: S.active ? (S.active.kind === 'cardio' ? viewCardioLive : viewWorkout) : viewToday, rutina: viewRoutine, cuerpo: viewBody, progreso: viewProgress, ajustes: viewSettings };
   $('view').innerHTML = views[tab]();
   if (tab === 'cuerpo') fillPhotos();
   document.querySelectorAll('.tabs button').forEach(b => {
@@ -210,7 +210,8 @@ function viewToday() {
     card = `<div class="card hero"><h3>${esc(d.name)}</h3>
       <p style="margin:10px 0 4px;font-size:18px"><b>${esc(d.cardio.options[b] || d.cardio.options[0] || '')}</b> · ~${d.cardio.mins} min</p>
       <p class="small muted" style="margin:0">${esc(d.cardio.desc)}</p>${doneNote}
-      <div style="margin-top:12px"><button class="btn primary big" data-a="cardio" data-id="${d.id}">Marcar cardio como hecho</button></div></div>`;
+      <div style="margin-top:12px"><button class="btn primary big" data-a="cardioStart" data-id="${d.id}">▶ EMPEZAR CARDIO</button></div>
+      <div style="text-align:center;margin-top:8px"><button class="link small" data-a="cardio" data-id="${d.id}">Ya lo hice: registrar sin cronómetro</button></div></div>`;
   } else {
     const items = d.exercises.map(c => {
       const sg = suggest(c);
@@ -219,7 +220,7 @@ function viewToday() {
       return `<li><span>${esc(exName(c))}</span><span class="muted small" style="white-space:nowrap">${c.sets}×${sg.reps[0]}${sg.reps.some(r => r !== sg.reps[0]) ? '+' : ''} · ${w}${arrow}</span></li>`;
     }).join('');
     card = `<div class="card hero"><h3>${esc(d.name)}</h3><ul class="exlist">${items || '<li class="muted">Este día no tiene ejercicios.</li>'}</ul>${doneNote}
-      <div style="margin-top:12px"><button class="btn primary big" data-a="start" data-id="${d.id}">Empezar entreno</button></div></div>`;
+      <div style="margin-top:12px"><button class="btn primary big" data-a="start" data-id="${d.id}">▶ EMPEZAR ENTRENAMIENTO</button></div></div>`;
   }
   const others = S.days.filter((x, j) => j !== i).map(dayChip).join('');
   const recent = S.sessions.slice(-5).reverse().map(s => {
@@ -229,9 +230,9 @@ function viewToday() {
   }).join('');
   return `<p class="muted small" style="margin:4px 0 0">${new Date().toLocaleDateString('es-DO', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
     ${lbl ? `<p class="small" style="margin:2px 0 0;color:var(--accent2)">${lbl}</p>` : ''}
-    ${todayExtras()}
     <h1>${scheduled ? 'Hoy toca' : 'Siguiente sesión'}</h1>
     ${card}
+    ${todayExtras()}
     ${challengeCard()}
     ${others ? `<p class="muted small">¿Otra sesión?</p><div class="chips">${others}</div>` : ''}
     ${recent ? `<h2>Últimos entrenos</h2><div class="card"><ul class="exlist">${recent}</ul></div>` : ''}`;
@@ -295,15 +296,29 @@ function viewWorkout() {
   }).join('');
   const done = a.exercises.reduce((n, e) => n + e.sets.filter(s => s.done).length, 0);
   const total = a.exercises.reduce((n, e) => n + e.sets.length, 0);
-  return `<div class="row between"><div><h1 style="margin-bottom:0">${esc(a.dayName)}</h1>
-      <div class="muted small">Empezaste ${new Date(a.start).toLocaleTimeString('es-DO', { hour: 'numeric', minute: '2-digit' })} · ${done}/${total} series</div></div></div>
+  return `<div class="livebar"><div class="grow"><div class="small muted">${esc(a.dayName)} · ${done}/${total} series</div>
+      <div class="t" id="elapsed">${hms(Date.now() - a.start)}</div></div>
+      <button class="btn primary" data-a="finish">FINALIZAR</button></div>
+    <div class="muted small" style="margin-top:6px">Empezaste a las ${new Date(a.start).toLocaleTimeString('es-DO', { hour: 'numeric', minute: '2-digit' })}</div>
     <p class="muted small">Toca ✓ al terminar cada serie y el descanso arranca solo. RIR = cuántas reps te quedaban en reserva (opcional).</p>
     ${cards}
     <button class="btn" style="width:100%;margin-bottom:12px" data-a="addex">+ Agregar ejercicio</button>
-    <button class="btn primary big" data-a="finish">Terminar entreno</button>
+    <button class="btn primary big" data-a="finish">🏁 FINALIZAR ENTRENAMIENTO</button>
     <div style="text-align:center;margin:14px 0"><button class="link" style="color:var(--bad)" data-a="cancel">Descartar entreno</button></div>`;
 }
 
+function finishSheet() {
+  const a = S.active;
+  const done = a.exercises.reduce((n, e) => n + e.sets.filter(s => s.done).length, 0);
+  const total = a.exercises.reduce((n, e) => n + e.sets.length, 0);
+  const vol = a.exercises.reduce((v, e) => v + e.sets.filter(s => s.done).reduce((x, s) => x + num(s.w) * num(s.r), 0), 0);
+  const st = (v, l) => `<div class="stat"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+  openSheet(`<h2 style="margin-top:0">¿Finalizar entrenamiento?</h2>
+    <div class="stats">${st(hms(Date.now() - a.start), 'Duración')}${st(`${done}/${total}`, 'Series hechas')}${st(fmtW(vol) + ' lb', 'Volumen')}${st(esc(a.dayName.split(' — ')[0]), 'Sesión')}</div>
+    ${done < total ? `<p class="small" style="color:var(--warn)">Te faltan ${total - done} series. Solo se guardan las que marcaste con ✓.</p>` : '<p class="small" style="color:var(--good)">¡Completaste todas las series! 💪</p>'}
+    <button class="btn primary big" data-a="finishOk">🏁 Finalizar y guardar</button>
+    <button class="btn" style="width:100%;margin-top:8px" data-a="close">Seguir entrenando</button>`);
+}
 function finishWorkout() {
   const a = S.active;
   const exercises = a.exercises.map(e => ({ key: e.key, name: e.name,
@@ -325,6 +340,23 @@ function finishWorkout() {
   toast(`💪 Entreno guardado · ${st.sets} series · ${fmtW(st.vol)} lb${prs ? ` · 🏆 ${prs} récord${prs > 1 ? 's' : ''}` : ''}`);
   render(); scrollTo(0, 0);
 }
+
+function viewCardioLive() {
+  const a = S.active, d = S.days.find(x => x.id === a.dayId), opts = d ? d.cardio.options.filter(Boolean) : [];
+  return `<div class="card hero" style="text-align:center;margin-top:8px">
+      <div class="small muted">${esc(a.dayName)}</div>
+      <div id="elapsed" style="font-size:64px;font-weight:800;font-variant-numeric:tabular-nums;margin:10px 0">${hms(Date.now() - a.start)}</div>
+      <label class="field" style="text-align:left"><span>Actividad</span><input id="cAct2" list="cOpts2" value="${esc(a.activity)}">
+        <datalist id="cOpts2">${opts.map(o => `<option value="${esc(o)}">`).join('')}</datalist></label>
+      ${d ? `<p class="small muted" style="text-align:left;margin:0 0 12px">${esc(d.cardio.desc)}</p>` : ''}
+      <button class="btn primary big" data-a="cardioEnd">🏁 FINALIZAR CARDIO</button></div>
+    <div style="text-align:center;margin:14px 0"><button class="link" style="color:var(--bad)" data-a="cancel">Descartar</button></div>`;
+}
+function hms(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(s % 60).padStart(2, '0');
+}
+setInterval(() => { const el = $('elapsed'); if (el && S.active) el.textContent = hms(Date.now() - S.active.start); }, 1000);
 
 // ---------- temporizador de descanso ----------
 let audioCtx = null, tickH = null, dinged = false;
@@ -602,7 +634,7 @@ function viewSettings() {
       Abre esta página en <b>Safari</b> → botón <b>Compartir</b> → <b>Agregar a pantalla de inicio</b>. Se abrirá como una app, a pantalla completa y sin internet.<br><br>
       Tip: pon el teléfono fuera de modo silencio para oír el aviso del descanso. Para tus anillos, abre en el reloj la app Entrenamiento → <b>Fuerza tradicional</b>.</p></div>
     <div class="card"><button class="btn danger" data-a="reset">Borrar todos los datos</button></div>
-    <p class="muted small" style="text-align:center">Beast v3.1</p>`;
+    <p class="muted small" style="text-align:center">Beast v3.2</p>`;
 }
 async function exportData() {
   let photos = []; try { photos = await photoAll(); } catch {}
@@ -683,7 +715,21 @@ document.addEventListener('click', e => {
     case 'addex': exerciseSheet({ name: '', names: [''], sets: 3, repMin: 8, repMax: 12, inc: 5, rest: S.settings.rest, notes: '' }, {
       title: 'Agregar ejercicio a este entreno', onSave: c => { const sg = suggest(c);
         const nm = exName(c); a.exercises.push({ key: keyOf(nm), name: nm, cfg: { ...c, name: nm }, sug: sg, sets: sg.reps.map(r => ({ w: sg.w ?? '', r, rir: null, done: false })) }); save(); render(); } }); break;
-    case 'finish': finishWorkout(); break;
+    case 'finish': finishSheet(); break;
+    case 'finishOk': closeSheet(); finishWorkout(); break;
+    case 'cardioStart': {
+      if (a && !confirm('Ya tienes un entreno en curso. ¿Descartarlo y empezar el cardio?')) break;
+      const d = S.days.find(x => x.id === el.dataset.id); if (!d) break;
+      S.active = { kind: 'cardio', id: uid(), dayId: d.id, dayName: d.name, start: Date.now(), exercises: [],
+        activity: d.cardio.options[curBlock()] || d.cardio.options[0] || '' };
+      save(); requestWake(); tab = 'hoy'; render(); scrollTo(0, 0); break;
+    }
+    case 'cardioEnd': {
+      const mins = Math.max(1, Math.round((Date.now() - a.start) / 60000));
+      S.sessions.push({ id: a.id, dayId: a.dayId, dayName: a.dayName, kind: 'cardio', activity: ($('cAct2')?.value || a.activity).trim(),
+        mins, start: a.start, end: Date.now(), exercises: [] });
+      S.active = null; save(); releaseWake(); toast(`🔥 Cardio guardado · ${mins} min`); render(); scrollTo(0, 0); break;
+    }
     case 'cancel': if (confirm('¿Descartar este entreno? No se guardará nada.')) { S.active = null; stopRest(); releaseWake(); save(); render(); } break;
     case 'dayadd': daySheet(null); break;
     case 'dayedit': daySheet(i); break;
