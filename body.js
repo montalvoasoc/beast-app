@@ -105,7 +105,7 @@ function challengeCard() {
 function warmupHTML(e) {
   if (!e.cfg.basic || !num(e.sets[0]?.w)) return '';
   const w = num(e.sets[0].w), bar = S.settings.bar, r = x => Math.max(bar, Math.round(x / 5) * 5);
-  return `<div class="small" style="margin-top:4px">🔥 Aproximación: barra × 10 · ${fmtW(r(w * 0.5))} × 5 · ${fmtW(r(w * 0.75))} × 3</div>`;
+  return `<div class="small" style="margin-top:4px">🔥 Barra vacía × 10. Después, 2 aproximaciones: ${fmtW(r(w * 0.5))} lb × 5 y ${fmtW(r(w * 0.75))} lb × 3.</div>`;
 }
 function swapSheet(ei) {
   const e = S.active.exercises[ei];
@@ -164,8 +164,9 @@ function viewBody() {
   return `<h1>Cuerpo</h1>
     <div class="card hero"><div class="row between"><h3>${fmtW(b.start)} → ${fmtW(b.goal)} lb</h3><button class="link" data-a="goalEdit">Editar metas</button></div>
       <div class="bar" style="height:10px;background:var(--card2);border-radius:6px;overflow:hidden;margin:10px 0 6px"><div style="height:100%;width:${pct}%;background:var(--accent)"></div></div>
-      <div class="row between small"><span>${cur != null ? `Promedio actual <b>${cur.toFixed(1)} lb</b>` : 'Pésate para empezar'}</span>
-      <span class="muted">${lost > 0 ? `−${lost.toFixed(1)} lb` : ''}${left > 0 ? ` · faltan ${left.toFixed(1)}` : ''}</span></div>
+      <div class="row between small">${cur != null
+        ? `<span>Promedio actual <b>${cur.toFixed(1)} lb</b></span><span class="muted">${lost > 0 ? `−${lost.toFixed(1)} lb · ` : ''}${left > 0 ? `Faltan ${left.toFixed(1)} lb` : '¡Meta alcanzada!'}</span>`
+        : `<span>Meta: <b>${fmtW(b.goal)} lb</b> · Registra tu primer peso</span>`}</div>
       ${rate != null ? `<p class="small muted" style="margin:6px 0 0">Semana pasada: ${rate >= 0 ? '−' : '+'}${Math.abs(rate).toFixed(1)} lb · ritmo ideal ~1 lb/semana (0.9–1.8)${rate > 0.2 && left > 0 ? ` · al ritmo actual llegas en ~${Math.ceil(left / rate)} semanas` : ''}</p>` : ''}
     </div>
     ${adviceHTML(bodyAdvice())}
@@ -194,7 +195,9 @@ function viewBody() {
 
     <h2>Peso</h2>
     <div class="card"><p class="small muted" style="margin:0 0 6px">Promedio semanal</p>
-      ${lineChart(ww.map(w => ({ x: w.mon, y: w.avg })), 'lb')}
+      ${lineChart(ww.map(w => ({ x: w.mon, y: w.avg })), 'lb', ww.length
+        ? `Aquí verás tu peso promedio por semana. La tendencia aparece cuando tengas pesajes en 2 semanas distintas (llevas 1; la próxima empieza el lunes).`
+        : 'Aquí verás tu peso promedio por semana. Registra tu peso 3–4 mañanas por semana; la tendencia aparece desde la segunda semana.')}
       ${dailyW.length >= 2 ? `<p class="small muted" style="margin:12px 0 6px">Pesajes diarios</p>${lineChart(dailyW, 'lb')}` : ''}</div>
 
     <div class="card"><div class="row between"><h3>Cintura</h3><span class="small muted">${nextDue(waist.length ? waist[waist.length - 1][0] : null, 14)}</span></div>
