@@ -77,8 +77,9 @@ function defaultState() {
 let S;
 function load() {
   try { S = JSON.parse(localStorage.getItem(STORE)); } catch { S = null; }
-  // v1 sin entrenos (rutina de ejemplo) → carga la rutina real
-  if (!S || !Array.isArray(S.days) || (!S.program && !(S.sessions || []).length)) S = defaultState();
+  if (!S || !Array.isArray(S.days)) S = defaultState();
+  // Versión 1 (rutina de ejemplo en español) → reemplaza la rutina y conserva el historial
+  if (!S.program) { const d = defaultState(); S.days = d.days; S.program = d.program; S.version = d.version; S.active = null; save(); }
   S.settings = Object.assign({ rest: 90, bar: 45 }, S.settings);
   S.sessions ||= [];
   for (const d of S.days) { d.kind ||= 'weights'; for (const c of d.exercises) { c.names ||= [c.name]; c.basic ??= c.rest >= 150; } }
@@ -601,7 +602,7 @@ function viewSettings() {
       Abre esta página en <b>Safari</b> → botón <b>Compartir</b> → <b>Agregar a pantalla de inicio</b>. Se abrirá como una app, a pantalla completa y sin internet.<br><br>
       Tip: pon el teléfono fuera de modo silencio para oír el aviso del descanso. Para tus anillos, abre en el reloj la app Entrenamiento → <b>Fuerza tradicional</b>.</p></div>
     <div class="card"><button class="btn danger" data-a="reset">Borrar todos los datos</button></div>
-    <p class="muted small" style="text-align:center">Beast v3</p>`;
+    <p class="muted small" style="text-align:center">Beast v3.1</p>`;
 }
 async function exportData() {
   let photos = []; try { photos = await photoAll(); } catch {}
@@ -732,4 +733,9 @@ load();
 render();
 if (S.active) requestWake();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const hadSW = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
+  // cuando llega una versión nueva, recarga una vez para usarla
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !S.active) location.reload(); });
+}
