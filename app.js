@@ -17,10 +17,12 @@ const e1rm = (w, r) => r <= 0 ? 0 : r === 1 ? w : w * (1 + r / 30); // fórmula 
 const $ = id => document.getElementById(id);
 
 // names: [bloque 1, bloque 2, bloque 3] — un solo nombre si no rota
+// ejercicios de peso corporal (calistenia) que se reconocen por nombre
+const BW_RE = /^(pull-?ups?|chin-?ups?|push-?ups?|flexiones|dominadas|hanging leg raise|ab wheel|side plank|plank|plancha|dead bug|dips|crunch|sit-?ups?|burpees?|mountain climbers?|air squats?|lunges? \(bodyweight\))/i;
 function ex(names, sets, repMin, repMax, o = {}) {
   names = [].concat(names);
   return { id: uid(), names, name: names[0], sets, repMin, repMax, inc: o.inc ?? 5, rest: o.rest ?? 90,
-    notes: o.notes ?? '', startW: o.startW ?? null };
+    notes: o.notes ?? '', startW: o.startW ?? null, bw: o.bw ?? names.map(n => BW_RE.test(n)) };
 }
 const BASIC = { rest: 150, basic: true }; // básicos: 2–3 min
 function cardio(name, weekday, desc, mins, options) {
@@ -85,7 +87,7 @@ function load() {
   for (const d of S.days) {
     d.kind ||= 'weights';
     if (d.cardio && d.cardio.desc === '5 min suave → 8–10 rondas de 30 s fuerte (9/10) + 90 s suave → 5 min suave. Nunca el día antes de pierna.') d.cardio.desc = 'Calienta · 5 min suaves\n8–10 rondas · 30 s fuertes (9/10) + 90 s suaves\nTermina · 5 min suaves\nNunca el día antes de pierna.';
-    for (const c of d.exercises) { c.names ||= [c.name]; c.basic ??= c.rest >= 150; if (c.notes) c.notes = c.notes.replace('2 series de aproximación antes. ', ''); }
+    for (const c of d.exercises) { c.names ||= [c.name]; c.basic ??= c.rest >= 150; c.bw ??= c.names.map(n => BW_RE.test(n)); if (c.notes) c.notes = c.notes.replace('2 series de aproximación antes. ', ''); }
   }
 }
 
@@ -99,6 +101,8 @@ function programPos() {
   return { week, block, before: week < 1, done: week > p.totalWeeks, test: week === p.totalWeeks };
 }
 const curBlock = () => programPos()?.block ?? 0;
+function isBW(c, b = curBlock()) { const v = c && c.bw; return Array.isArray(v) ? !!(v[b] ?? v[0]) : !!v; }
+const fmtSet = (s, bw) => bw ? (num(s.w) ? `+${fmtW(num(s.w))}×${num(s.r)}` : `${num(s.r)}`) : `${fmtW(num(s.w))}×${num(s.r)}`;
 const exName = (c, b = curBlock()) => (c.names && (c.names[b] || c.names[0])) || c.name;
 function programLabel() {
   const p = programPos(); if (!p) return '';
@@ -117,7 +121,7 @@ function historyFor(key) { // más reciente primero
   const out = [];
   for (let i = S.sessions.length - 1; i >= 0; i--) {
     const s = S.sessions[i];
-    for (const e of s.exercises) if (e.key === key && e.sets.length) out.push({ date: s.end || s.start, sets: e.sets });
+    for (const e of s.exercises) if (e.key === key && e.sets.length) out.push({ date: s.end || s.start, sets: e.sets, bw: !!e.bw });
   }
   return out;
 }
@@ -135,12 +139,22 @@ function suggest(cfg) {
   const n = cfg.sets, h = historyFor(keyOf(exName(cfg)));
   const base = Array.from({ length: n }, () => cfg.repMin);
   const rule = `Completa las ${n} series con ${cfg.repMax} reps para subir ${fmtW(cfg.inc)} lb la próxima sesión.`;
+  if (!h.length && isBW(cfg)) return { w: 0, reps: base, type: 'new',
+    msg: `Peso corporal: haz ${cfg.repMin}–${cfg.repMax} reps con buena técnica. Cuando completes las ${n} series con ${cfg.repMax}, la app te dirá cómo progresar.` };
   if (!h.length) return cfg.startW != null
     ? { w: cfg.startW, reps: base, type: 'new', msg: `Carga de arranque: ${fmtW(cfg.startW)} lb. ${rule}` }
     : { w: null, reps: base, type: 'new', msg: `Primera vez: elige un peso con el que hagas ${cfg.repMin}–${cfg.repMax} reps dejando 1–2 en reserva. ${rule}` };
   const top = topWeight(h[0].sets);
   const atTop = h[0].sets.filter(s => num(s.w) === top);
   const reps = atTop.map(s => num(s.r)), list = reps.join('/');
+  if (isBW(cfg)) { // calistenia: progresión por repeticiones; al dominar el rango, lastre o variante más difícil
+    const extra = top ? ` con +${fmtW(top)} lb` : '';
+    if (atTop.length >= n && reps.every(r => r >= cfg.repMax)) return { w: top, reps: Array(n).fill(cfg.repMax), type: 'up',
+      msg: `¡Lo dominaste! Hiciste ${list}${extra}. Siguiente paso: agrega ${fmtW(cfg.inc)} lb de lastre (toca PC en la serie) o cambia a una variante más difícil.` };
+    if (reps.some(r => r < cfg.repMin)) return { w: top, reps: base, type: 'hold', msg: `La última vez hiciste ${list}${extra}. Meta: ${cfg.repMin}+ reps en todas las series.` };
+    return { w: top, reps: Array.from({ length: n }, (_, i) => Math.min(cfg.repMax, (reps[i] ?? reps[reps.length - 1]) + 1)), type: 'reps',
+      msg: `La última vez hiciste ${list}${extra}. Busca +1 rep por serie hasta llegar a ${cfg.repMax} en todas.` };
+  }
   if (atTop.length >= n && reps.every(r => r >= cfg.repMax)) {
     const rir = atTop[atTop.length - 1].rir;
     const jump = rir != null && rir >= 3 ? cfg.inc * 2 : cfg.inc;
@@ -163,7 +177,7 @@ function suggest(cfg) {
 function lastSummary(key) {
   const h = historyFor(key);
   if (!h.length) return '';
-  return `Última vez (${fmtDate(h[0].date)}): ` + h[0].sets.map(s => `${fmtW(num(s.w))}×${num(s.r)}`).join(', ');
+  return `Última vez (${fmtDate(h[0].date)}): ` + h[0].sets.map(s => fmtSet(s, h[0].bw)).join(', ') + (h[0].bw ? ' reps' : '');
 }
 function nextDayIndex() { // si hoy no tiene día asignado: el siguiente día de pesas en rotación
   if (!S.days.length) return -1;
@@ -221,7 +235,7 @@ function viewToday() {
   } else {
     const items = d.exercises.map(c => {
       const sg = suggest(c);
-      const w = sg.w == null ? '<span class="muted">elige peso</span>' : `<b>${fmtW(sg.w)} lb</b>`;
+      const w = isBW(c) ? `<b>${sg.w ? `PC +${fmtW(sg.w)} lb` : 'peso corporal'}</b>` : sg.w == null ? '<span class="muted">elige peso</span>' : `<b>${fmtW(sg.w)} lb</b>`;
       const arrow = { up: ' ⬆️', down: ' ⬇️' }[sg.type] || '';
       return `<li><span>${esc(exName(c))}</span><span class="muted small" style="white-space:nowrap">${c.sets} × ${c.repMin}–${c.repMax} · ${w}${arrow}</span></li>`;
     }).join('');
@@ -268,7 +282,7 @@ function startWorkout(dayId) {
     exercises: d.exercises.map(c => {
       const sg = suggest(c);
       const name = exName(c);
-      return { key: keyOf(name), name, cfg: { ...c, name }, sug: sg,
+      return { key: keyOf(name), name, cfg: { ...c, name }, sug: sg, bw: isBW(c),
         sets: sg.reps.map(r => ({ w: sg.w ?? '', r, rir: null, done: false })) };
     }),
   };
@@ -281,11 +295,11 @@ function viewWorkout() {
   const cards = a.exercises.map((e, i) => {
     const rows = e.sets.map((s, j) => {
       const lbl = `serie ${j + 1} de ${e.name}`, isNext = nx && nx.e === i && nx.s === j;
-      const wTxt = s.w === '' ? 'sin peso' : `${fmtW(num(s.w))} libras`, rirTxt = s.rir == null ? 'sin marcar' : s.rir >= 3 ? '3 o más' : s.rir;
+      const wTxt = e.bw ? (num(s.w) ? `lastre ${fmtW(num(s.w))} libras` : 'peso corporal') : s.w === '' ? 'sin peso' : `${fmtW(num(s.w))} libras`, rirTxt = s.rir == null ? 'sin marcar' : s.rir >= 3 ? '3 o más' : s.rir;
       return `${isNext ? `<tr class="nextlbl"><td></td><td colspan="4">Siguiente ↓</td></tr>` : ''}
       <tr class="${s.done ? 'done' : ''}${isNext ? ' next' : ''}" data-row="${i}-${j}">
         <td class="n">${j + 1}</td>
-        <td><button class="wbtn" data-a="wpick" data-e="${i}" data-s="${j}" aria-label="Cambiar peso, ${wTxt}, ${esc(lbl)}">${s.w === '' ? '<span class="muted">lb</span>' : fmtW(num(s.w))}</button></td>
+        <td><button class="wbtn" data-a="wpick" data-e="${i}" data-s="${j}" aria-label="${e.bw ? 'Cambiar lastre' : 'Cambiar peso'}, ${wTxt}, ${esc(lbl)}">${e.bw ? (num(s.w) ? '+' + fmtW(num(s.w)) : '<span class="pc">PC</span>') : s.w === '' ? '<span class="muted">lb</span>' : fmtW(num(s.w))}</button></td>
         <td><input inputmode="numeric" data-in="r" data-e="${i}" data-s="${j}" value="${esc(s.r)}" placeholder="reps" aria-label="Repeticiones, ${esc(lbl)}"></td>
         <td><button class="rir ${s.rir != null ? 'set' : ''}" data-a="rir" data-e="${i}" data-s="${j}" aria-label="Reps en reserva, ${esc(lbl)}: ${rirTxt}">${s.rir == null ? 'RIR' : s.rir >= 3 ? '3+' : s.rir}</button></td>
         <td><button class="chk" data-a="done" data-e="${i}" data-s="${j}" aria-pressed="${s.done}" aria-label="${s.done ? 'Desmarcar' : 'Marcar'} ${esc(lbl)}">✓</button></td></tr>`;
@@ -297,11 +311,12 @@ function viewWorkout() {
       ${last ? `<div class="muted small">${esc(last)}</div>` : ''}
       ${warmupHTML(e)}
       ${e.cfg.notes ? `<div class="small" style="margin-top:4px">📝 ${esc(e.cfg.notes)}</div>` : ''}
-      <table class="sets"><tr><th>#</th><th>Libras</th><th>Reps</th><th title="Reps en reserva">RIR</th><th></th></tr>${rows}</table>
+      ${e.bw ? '<div class="small muted" style="margin-top:4px">💪 Peso corporal: PC = sin peso extra. Toca PC si agregas lastre.</div>' : ''}
+      <table class="sets"><tr><th>#</th><th>${e.bw ? 'Lastre' : 'Libras'}</th><th>Reps</th><th title="Reps en reserva">RIR</th><th></th></tr>${rows}</table>
       <div class="row wrap" style="margin-top:8px">
         <button class="btn sm" data-a="addset" data-e="${i}">+ Serie</button>
         <button class="btn sm" data-a="delset" data-e="${i}">− Serie</button>
-        <button class="btn sm" data-a="plates" data-e="${i}">Discos</button>
+        ${e.bw ? '' : `<button class="btn sm" data-a="plates" data-e="${i}">Discos</button>`}
         <button class="btn sm" data-a="restcfg" data-e="${i}">Descanso</button>
         ${e.cfg.basic ? '' : `<button class="btn sm" data-a="swap" data-e="${i}">Cambiar</button>`}
       </div></div>`;
@@ -340,7 +355,7 @@ function finishSheet() {
 }
 function finishWorkout() {
   const a = S.active;
-  const exercises = a.exercises.map(e => ({ key: e.key, name: e.name,
+  const exercises = a.exercises.map(e => ({ key: e.key, name: e.name, bw: !!e.bw,
     sets: e.sets.filter(s => s.done).map(s => ({ w: num(s.w), r: num(s.r), rir: s.rir })) })).filter(e => e.sets.length);
   if (!exercises.length) {
     if (confirm('No marcaste ninguna serie. ¿Descartar el entreno?')) { S.active = null; stopRest(); save(); render(); }
@@ -396,12 +411,12 @@ function lastWeightFor(e, j) {
 }
 function weightPicker(ei, j) {
   const e = S.active.exercises[ei], s = e.sets[j];
-  const cur = s.w === '' ? lastWeightFor(e, j) : num(s.w);
+  const cur = s.w === '' ? (e.bw ? 0 : lastWeightFor(e, j)) : num(s.w);
   const max = Math.max(500, Math.ceil((cur + 150) / 10) * 10), vals = [];
   for (let v = 0; v <= max; v += 0.5) vals.push(v);
   if (!vals.includes(cur)) { vals.push(cur); vals.sort((x, y) => x - y); } // conserva precisiones distintas
   pickOrigin = { ei, j };
-  openSheet(`<h2 style="margin:0">Peso en libras</h2><p class="small muted" style="margin:2px 0 12px">${esc(e.name)} · serie ${j + 1}</p>
+  openSheet(`<h2 style="margin:0">${e.bw ? 'Lastre extra (lb)' : 'Peso en libras'}</h2><p class="small muted" style="margin:2px 0 12px">${esc(e.name)} · serie ${j + 1}${e.bw ? ' · 0 = solo peso corporal' : ''}</p>
     <div class="wheelwrap"><div class="wheelband"></div>
       <div class="wheel" id="wheel" tabindex="0" role="slider" aria-label="Peso en libras, ${esc(e.name)}, serie ${j + 1}" aria-valuemin="0" aria-valuemax="${max}">
       ${vals.map(v => `<div class="wi${v % 5 ? ' minor' : ''}">${fmtW(v)}</div>`).join('')}</div></div>
@@ -518,7 +533,7 @@ function viewRoutine() {
          <p class="small muted" style="margin:0">${d.cardio.options.map((o, k) => k === b ? `<b style="color:var(--text)">B${k + 1}: ${esc(o)}</b>` : `B${k + 1}: ${esc(o)}`).join(' · ')}</p>`
       : `<ul class="exlist">${d.exercises.map((c, j) => `<li class="tap" data-a="exedit" data-i="${i}" data-j="${j}">
           <span>${esc(exName(c, b))}${new Set(c.names.filter(Boolean)).size > 1 ? ' <span title="Cambia cada bloque">🔄</span>' : ''}</span>
-          <span class="muted small" style="white-space:nowrap">${c.sets} × ${c.repMin}–${c.repMax} · +${fmtW(c.inc)} · ⏱${mmss(c.rest)}</span></li>`).join('')
+          <span class="muted small" style="white-space:nowrap">${c.sets} × ${c.repMin}–${c.repMax} · ${isBW(c, b) ? 'PC' : '+' + fmtW(c.inc)} · ⏱${mmss(c.rest)}</span></li>`).join('')
           || '<li class="muted small">Sin ejercicios todavía.</li>'}</ul>
         <button class="link" data-a="exadd" data-i="${i}">+ Agregar ejercicio</button>`;
     return `<div class="card"><div class="row between">${wd}<h3 class="grow">${esc(d.name)}</h3>
@@ -555,9 +570,12 @@ function exerciseSheet(c, { title, onSave, onDelete, onMove }) {
   const nm = c.names || [c.name];
   openSheet(`<h2 style="margin-top:0">${title}</h2>
     <label class="field"><span>Ejercicio (bloque 1, o siempre)</span><input id="fN0" value="${esc(nm[0] || '')}" placeholder="Ej. Barbell Bench Press"></label>
+    <label class="row small chkl"><input type="checkbox" id="fB0" ${isBW(c, 0) ? 'checked' : ''}> Sin peso (calistenia: push-ups, pull-ups, crunches…)</label>
     <div class="grid2">
       <label class="field"><span>Bloque 2 (opcional)</span><input id="fN1" value="${esc(nm[1] && nm[1] !== nm[0] ? nm[1] : '')}" placeholder="igual"></label>
       <label class="field"><span>Bloque 3 (opcional)</span><input id="fN2" value="${esc(nm[2] && nm[2] !== nm[0] ? nm[2] : '')}" placeholder="igual"></label>
+      <label class="row small chkl"><input type="checkbox" id="fB1" ${isBW(c, 1) ? 'checked' : ''}> Sin peso</label>
+      <label class="row small chkl"><input type="checkbox" id="fB2" ${isBW(c, 2) ? 'checked' : ''}> Sin peso</label>
     </div>
     <div class="grid3">
       <label class="field"><span>Series</span><input id="fSets" inputmode="numeric" value="${c.sets}"></label>
@@ -580,8 +598,9 @@ function exerciseSheet(c, { title, onSave, onDelete, onMove }) {
     const n0 = $('fN0').value.trim();
     if (!n0) return $('fN0').focus();
     const names = [n0, $('fN1').value.trim() || n0, $('fN2').value.trim() || n0];
+    const b0 = $('fB0').checked, bw = [b0, $('fN1').value.trim() ? $('fB1').checked : b0, $('fN2').value.trim() ? $('fB2').checked : b0];
     const repMin = Math.max(1, Math.round(num($('fMin').value)) || 1);
-    onSave({ ...c, names, name: n0, sets: Math.max(1, Math.min(10, Math.round(num($('fSets').value)) || 3)), repMin,
+    onSave({ ...c, names, name: n0, bw, sets: Math.max(1, Math.min(10, Math.round(num($('fSets').value)) || 3)), repMin,
       repMax: Math.max(repMin, Math.round(num($('fMax').value)) || repMin), inc: num($('fInc').value) || 5,
       rest: +$('fRest').value, startW: $('fStart').value.trim() === '' ? null : num($('fStart').value), notes: $('fNotes').value.trim() });
     closeSheet();
@@ -662,6 +681,7 @@ function viewProgress() {
   if (!keys.length) return `<h1>Progreso</h1><div class="card"><p class="muted">Termina tu primer entreno de pesas y aquí verás tus gráficas, récords y volumen.</p></div>`;
   if (!progKey || !keys.some(k => k[0] === progKey)) progKey = keys[0][0];
   const h = historyFor(progKey).reverse(); // antiguo → reciente
+  if (h.some(x => x.bw)) return viewProgressBW(h, keys);
   const perSes = h.map(x => ({ x: x.date, e: Math.max(...x.sets.map(s => e1rm(num(s.w), num(s.r)))), w: topWeight(x.sets),
     v: x.sets.reduce((a, s) => a + num(s.w) * num(s.r), 0) }));
   let best = null;
@@ -669,7 +689,8 @@ function viewProgress() {
   const pts = perSes.map(p => ({ x: p.x, y: progMetric === 'e1rm' ? p.e : progMetric === 'w' ? p.w : p.v }));
   const opts = keys.map(([k, n]) => `<option value="${esc(k)}" ${k === progKey ? 'selected' : ''}>${esc(n)}</option>`).join('');
   const hist = h.slice().reverse().slice(0, 8).map(x => `<li><span class="muted small">${fmtDate(x.date)}</span>
-      <span class="small">${x.sets.map(s => `${fmtW(num(s.w))}×${num(s.r)}`).join(' · ')}</span></li>`).join('');
+      <span class="small">${x.sets.map(s => fmtSet(s, false)).join(' · ')}</span></li>`).join('');
+  if (!['e1rm', 'w', 'v'].includes(progMetric)) progMetric = 'e1rm';
   const sessions = S.sessions.slice().reverse().slice(0, 30).map(s => { const st = sessionStats(s);
     return `<li><span>${esc(s.dayName)}<br><span class="muted small">${fmtDate(s.start)}</span></span>
       <span class="row"><span class="muted small">${sessionLine(s, st)}</span><button class="btn sm danger" data-a="delses" data-id="${s.id}">🗑</button></span></li>`; }).join('');
@@ -691,6 +712,39 @@ function viewProgress() {
     ${basicsCompare()}
     <h2>Volumen semanal total</h2><div class="card">${weeklyVolume()}<p class="muted small" style="margin:6px 0 0">Libras × reps de todas tus series por semana.</p></div>
     <h2>Entrenos</h2><div class="card"><ul class="exlist">${sessions}</ul></div>`;
+}
+
+function progressTail() {
+  const sessions = S.sessions.slice().reverse().slice(0, 30).map(s => { const st = sessionStats(s);
+    return `<li><span>${esc(s.dayName)}<br><span class="muted small">${fmtDate(s.start)}</span></span>
+      <span class="row"><span class="muted small">${sessionLine(s, st)}</span><button class="btn sm danger" data-a="delses" data-id="${s.id}">🗑</button></span></li>`; }).join('');
+  return `${basicsCompare()}
+    <h2>Volumen semanal total</h2><div class="card">${weeklyVolume()}<p class="muted small" style="margin:6px 0 0">Libras × reps de todas tus series por semana.</p></div>
+    <h2>Entrenos</h2><div class="card"><ul class="exlist">${sessions}</ul></div>`;
+}
+function viewProgressBW(h, keys) { // ejercicios de peso corporal: progreso en repeticiones
+  if (!['br', 'tr'].includes(progMetric)) progMetric = 'br';
+  const per = h.map(x => ({ x: x.date, br: Math.max(...x.sets.map(s => num(s.r))), tr: x.sets.reduce((a, s) => a + num(s.r), 0), w: topWeight(x.sets) }));
+  const best = bestSet(h.flatMap(x => x.sets), true);
+  const opts = keys.map(([k, n]) => `<option value="${esc(k)}" ${k === progKey ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  const hist = h.slice().reverse().slice(0, 8).map(x => `<li><span class="muted small">${fmtDate(x.date)}</span>
+      <span class="small">${x.sets.map(s => fmtSet(s, true)).join(' · ')} reps</span></li>`).join('');
+  const st = (v, l) => `<div class="stat"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+  const maxW = Math.max(...per.map(p => p.w));
+  return `<h1>Progreso</h1>
+    <label class="field"><select id="progSel">${opts}</select></label>
+    <div class="stats">
+      ${st(fmtSet(best, true) + (num(best.w) ? '' : ' reps'), 'Mejor serie')}
+      ${st(per[per.length - 1].tr, 'Reps totales (última)')}
+      ${st(maxW ? `+${fmtW(maxW)} lb` : 'PC', 'Lastre máximo')}
+      ${st(h.length, 'Sesiones')}
+    </div>
+    <div class="card"><div class="seg" style="margin-bottom:10px">
+      <button class="${progMetric === 'br' ? 'on' : ''}" data-a="metric" data-v="br">Mejor serie</button>
+      <button class="${progMetric === 'tr' ? 'on' : ''}" data-a="metric" data-v="tr">Reps totales</button></div>
+      ${lineChart(per.map(p => ({ x: p.x, y: p[progMetric] })), 'reps')}</div>
+    <div class="card"><h3>Historial</h3><ul class="exlist">${hist}</ul></div>
+    ${progressTail()}`;
 }
 
 // ---------- AJUSTES ----------
@@ -729,7 +783,7 @@ function viewSettings() {
       Abre esta página en <b>Safari</b> → botón <b>Compartir</b> → <b>Agregar a pantalla de inicio</b>. Se abrirá como una app, a pantalla completa y sin internet.<br><br>
       Tip: pon el teléfono fuera de modo silencio para oír el aviso del descanso. Para tus anillos, abre en el reloj la app Entrenamiento → <b>Fuerza tradicional</b>.</p></div>
     <div class="card"><button class="btn danger" data-a="reset">Borrar todos los datos</button></div>
-    <p class="muted small" style="text-align:center">Beast v3.3</p>`;
+    <p class="muted small" style="text-align:center">Beast v3.4</p>`;
 }
 async function exportData() {
   let photos = []; try { photos = await photoAll(); } catch {}
@@ -791,7 +845,8 @@ document.addEventListener('click', e => {
       const s = a.exercises[ei].sets[si];
       s.done = !s.done; a.lastEx = ei;
       if (s.done) {
-        if (s.w === '' || s.r === '') { s.done = false; toast('Pon las libras y las reps primero.', true); break; }
+        if (a.exercises[ei].bw && s.w === '') s.w = 0;
+        if (s.w === '' || s.r === '') { s.done = false; toast(s.r === '' ? 'Pon las reps primero.' : 'Pon las libras primero.', true); break; }
         const lastSet = ei === a.exercises.length - 1 && a.exercises[ei].sets.every(x => x.done);
         if (!lastSet) startRest(a.exercises[ei].cfg.rest); else stopRest();
       }
@@ -815,7 +870,7 @@ document.addEventListener('click', e => {
     case 'restskip': stopRest(); break;
     case 'addex': exerciseSheet({ name: '', names: [''], sets: 3, repMin: 8, repMax: 12, inc: 5, rest: S.settings.rest, notes: '' }, {
       title: 'Agregar ejercicio a este entreno', onSave: c => { const sg = suggest(c);
-        const nm = exName(c); a.exercises.push({ key: keyOf(nm), name: nm, cfg: { ...c, name: nm }, sug: sg, sets: sg.reps.map(r => ({ w: sg.w ?? '', r, rir: null, done: false })) }); save(); render(); } }); break;
+        const nm = exName(c); a.exercises.push({ key: keyOf(nm), name: nm, cfg: { ...c, name: nm }, sug: sg, bw: isBW(c), sets: sg.reps.map(r => ({ w: sg.w ?? '', r, rir: null, done: false })) }); save(); render(); } }); break;
     case 'finish': finishSheet(); break;
     case 'finishOk': closeSheet(); finishWorkout(); break;
     case 'wpick': weightPicker(ei, si); break;
@@ -875,6 +930,10 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('focusin', e => { if (e.target.dataset && e.target.dataset.in) setTimeout(() => e.target.select(), 0); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { requestWake(); renderTimer(); } });
+
+// ---------- sin zoom (pellizco ni doble toque en iPhone) ----------
+['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
+// el doble toque lo bloquea `touch-action: manipulation` en styles.css (no frena toques rápidos)
 
 // ---------- arranque ----------
 load();

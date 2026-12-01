@@ -32,9 +32,10 @@ function basicKeys() {
   for (const d of S.days) for (const c of d.exercises) if (c.basic) s.set(keyOf(exName(c)), exName(c));
   return [...s.entries()];
 }
-function bestSet(sets) {
+function bestSet(sets, bw) { // en calistenia se suma el peso corporal para comparar reps y lastre
+  const base = bw ? (B().start || 180) : 0, score = s => e1rm(base + num(s.w), num(s.r));
   let best = null;
-  for (const s of sets) if (!best || e1rm(num(s.w), num(s.r)) > e1rm(num(best.w), num(best.r))) best = s;
+  for (const s of sets) if (!best || score(s) > score(best)) best = s;
   return best;
 }
 function strengthDrop() {
@@ -93,12 +94,14 @@ function challengeCard() {
     b.challenge = { week: wk, key: keys[Math.floor(wk / 6048e5) % keys.length][0] }; save();
   }
   const key = b.challenge.key, name = keys.find(k => k[0] === key)[1];
-  const best = bestSet(historyFor(key).flatMap(h => h.sets));
+  const hh = historyFor(key), bw = hh.some(x => x.bw), best = bestSet(hh.flatMap(h => h.sets), bw);
   const opts = keys.map(([k, n]) => `<option value="${esc(k)}" ${k === key ? 'selected' : ''}>${esc(n)}</option>`).join('');
   return `<div class="card"><div class="row between"><h3>🎯 Reto de la semana</h3></div>
     <select id="challengeSel" class="qin" style="width:100%;text-align:left;margin:8px 0">${opts}</select>
-    <p class="small" style="margin:0">Mejor marca: <b>${fmtW(num(best.w))} × ${num(best.r)}</b>. Supérala con
-      <b>${fmtW(num(best.w))} × ${num(best.r) + 1}</b> o <b>${fmtW(num(best.w) + 5)} × ${num(best.r)}</b>.</p></div>`;
+    <p class="small" style="margin:0">${bw
+      ? `Mejor marca: <b>${fmtSet(best, true)}${num(best.w) ? '' : ' reps'}</b>. Supérala con <b>${num(best.r) + 1} reps</b>${num(best.w) ? ` con +${fmtW(num(best.w))} lb` : ''} o con <b>+${fmtW(num(best.w) + 5)} lb de lastre</b>.`
+      : `Mejor marca: <b>${fmtW(num(best.w))} × ${num(best.r)}</b>. Supérala con
+      <b>${fmtW(num(best.w))} × ${num(best.r) + 1}</b> o <b>${fmtW(num(best.w) + 5)} × ${num(best.r)}</b>.`}</p></div>`;
 }
 
 // ---------- Entreno: aproximación y cambio de accesorio ----------
@@ -118,8 +121,8 @@ function swapSheet(ei) {
 }
 function swapTo(ei, name) {
   name = (name || '').trim(); if (!name) return;
-  const e = S.active.exercises[ei];
-  e.name = name; e.key = keyOf(name); e.cfg = { ...e.cfg, name, names: [name], startW: null };
+  const e = S.active.exercises[ei], k = (e.cfg.names || []).indexOf(name), bw = k >= 0 ? isBW(e.cfg, k) : BW_RE.test(name);
+  e.name = name; e.key = keyOf(name); e.bw = bw; e.cfg = { ...e.cfg, name, names: [name], startW: null, bw: [bw] };
   e.sug = suggest(e.cfg);
   if (!e.sets.some(s => s.done)) e.sets = e.sug.reps.map(r => ({ w: e.sug.w ?? '', r, rir: null, done: false }));
   save(); closeSheet(); render();

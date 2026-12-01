@@ -14,7 +14,16 @@
   --radius: 14px;
   --navH: 64px;
 }
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+.rotate { display: none; }
+@media (orientation: landscape) and (max-height: 520px) {
+  .rotate { display: flex; position: fixed; inset: 0; z-index: 200; background: var(--bg); flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; }
+}
+tr:not(.nextlbl) > td:nth-child(2), tr:not(.nextlbl) > td:nth-child(3) { width: 34%; }
+.pc { color: var(--accent2); font-size: 16px; letter-spacing: 1px; }
+.chkl { margin: -4px 0 12px; gap: 8px; color: var(--muted); }
+.chkl input { width: 20px; height: 20px; accent-color: var(--accent); }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
 body {
   font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
