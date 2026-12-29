@@ -22,11 +22,11 @@ const BW_RE = /^(pull-?ups?|chin-?ups?|push-?ups?|flexiones|dominadas|hanging le
 function ex(names, sets, repMin, repMax, o = {}) {
   names = [].concat(names);
   return { id: uid(), names, name: names[0], sets, repMin, repMax, inc: o.inc ?? 5, rest: o.rest ?? 90,
-    notes: o.notes ?? '', startW: o.startW ?? null, bw: o.bw ?? names.map(n => BW_RE.test(n)) };
+    notes: o.notes ?? '', startW: o.startW ?? null, bw: o.bw ?? names.map(n => BW_RE.test(n)), failure: !!o.failure };
 }
 const BASIC = { rest: 150, basic: true }; // básicos: 2–3 min
-function cardio(name, weekday, desc, mins, options) {
-  return { id: uid(), name, weekday, kind: 'cardio', exercises: [], cardio: { desc, mins, options } };
+function cardio(name, weekday, desc, mins, options, daily = false) {
+  return { id: uid(), name, weekday, daily, kind: 'cardio', exercises: [], cardio: { desc, mins, options } };
 }
 function defaultState() {
   return {
@@ -108,6 +108,7 @@ function programPos() {
 const curBlock = () => programPos()?.block ?? 0;
 function isBW(c, b = curBlock()) { const v = c && c.bw; return Array.isArray(v) ? !!(v[b] ?? v[0]) : !!v; }
 const fmtSet = (s, bw) => bw ? (num(s.w) ? `+${fmtW(num(s.w))}×${num(s.r)}` : `${num(s.r)}`) : `${fmtW(num(s.w))}×${num(s.r)}`;
+const repTxt = c => c.repMin === c.repMax ? `${c.repMin}` : `${c.repMin}–${c.repMax}`;
 const exName = (c, b = curBlock()) => (c.names && (c.names[b] || c.names[0])) || c.name;
 function programLabel() {
   const p = programPos(); if (!p) return '';
@@ -148,7 +149,9 @@ function suggest(cfg) {
     msg: `Peso corporal: haz ${cfg.repMin}–${cfg.repMax} reps con buena técnica. Cuando completes las ${n} series con ${cfg.repMax}, la app te dirá cómo progresar.` };
   if (!h.length) return cfg.startW != null
     ? { w: cfg.startW, reps: base, type: 'new', msg: `Carga de arranque: ${fmtW(cfg.startW)} lb. ${rule}` }
-    : { w: null, reps: base, type: 'new', msg: `Primera vez: elige un peso con el que hagas ${cfg.repMin}–${cfg.repMax} reps dejando 1–2 en reserva. ${rule}` };
+    : { w: null, reps: base, type: 'new', msg: cfg.failure
+      ? `Primera vez: elige un peso con el que llegues al fallo ${cfg.repMin === cfg.repMax ? `en ${cfg.repMin} reps` : `entre ${cfg.repMin} y ${cfg.repMax} reps`}. ${rule}`
+      : `Primera vez: elige un peso con el que hagas ${cfg.repMin}–${cfg.repMax} reps dejando 1–2 en reserva. ${rule}` };
   const top = topWeight(h[0].sets);
   const atTop = h[0].sets.filter(s => num(s.w) === top);
   const reps = atTop.map(s => num(s.r)), list = reps.join('/');
@@ -227,7 +230,7 @@ function dayChip(x) {
 function viewToday() {
   if (!S.days.length) return `<h1>Bienvenido 💪</h1><div class="card"><p>Aún no tienes rutina. Ve a <b>Rutina</b> para crear tus días.</p>
     <button class="btn primary" data-a="tab" data-tab="rutina">Crear rutina</button></div>`;
-  let i = S.days.findIndex(d => d.weekday === new Date().getDay());
+  let i = S.days.findIndex(d => !d.daily && d.weekday === new Date().getDay());
   const scheduled = i >= 0; if (!scheduled) i = nextDayIndex();
   const d = S.days[i], done = doneToday(d), b = curBlock(), lbl = programLabel();
   const doneNote = done ? `<p class="small" style="color:var(--good);margin:10px 0 0">✅ Ya completaste esta sesión hoy.</p>` : '';
@@ -244,12 +247,15 @@ function viewToday() {
       const sg = suggest(c);
       const w = isBW(c) ? `<b>${sg.w ? `PC +${fmtW(sg.w)} lb` : 'peso corporal'}</b>` : sg.w == null ? '<span class="muted">elige peso</span>' : `<b>${fmtW(sg.w)} lb</b>`;
       const arrow = { up: ' ⬆️', down: ' ⬇️' }[sg.type] || '';
-      return `<li><span>${esc(exName(c))}</span><span class="muted small" style="white-space:nowrap">${c.sets} × ${c.repMin}–${c.repMax} · ${w}${arrow}</span></li>`;
+      return `<li><span>${esc(exName(c))}${c.failure ? ' 🔥' : ''}</span><span class="muted small" style="white-space:nowrap">${c.sets} × ${repTxt(c)} · ${w}${arrow}</span></li>`;
     }).join('');
     card = `<div class="card hero"><h3>${esc(d.name)}</h3><ul class="exlist">${items || '<li class="muted">Este día no tiene ejercicios.</li>'}</ul>${doneNote}
       <div style="margin-top:12px"><button class="btn primary big" data-a="start" data-id="${d.id}">▶ EMPEZAR ENTRENAMIENTO</button></div></div>`;
   }
-  const others = S.days.filter((x, j) => j !== i).map(dayChip).join('');
+  const others = S.days.filter((x, j) => j !== i && !x.daily).map(dayChip).join('');
+  const daily = S.days.filter((x, j) => j !== i && x.daily && x.kind === 'cardio').map(x => `<div class="card" style="margin-top:10px">
+      <div class="row between"><span>🚶 <b>${esc(x.name)}</b><br><span class="small muted">${esc(x.cardio.options[b] || x.cardio.options[0] || '')} · ${x.cardio.mins} min</span></span>
+      ${doneToday(x) ? '<span class="small" style="color:var(--good)">✅ Hecho hoy</span>' : `<button class="btn sm primary" data-a="cardioStart" data-id="${x.id}">▶ Empezar</button>`}</div></div>`).join('');
   const recent = S.sessions.slice(-5).reverse().map(s => {
     const st = sessionStats(s);
     return `<li><span>${esc(s.dayName)}<br><span class="muted small">${fmtDate(s.start)}</span></span>
@@ -259,6 +265,7 @@ function viewToday() {
     ${lbl ? `<p class="small" style="margin:2px 0 0;color:var(--accent2)">${lbl}</p>` : ''}
     <h1>${scheduled ? 'Hoy toca' : 'Siguiente sesión'}</h1>
     ${card}
+    ${daily}
     ${todayExtras()}
     ${challengeCard()}
     ${others ? `<p class="muted small">¿Otra sesión?</p><div class="chips">${others}</div>` : ''}
@@ -290,7 +297,7 @@ function startWorkout(dayId) {
       const sg = suggest(c);
       const name = exName(c);
       return { key: keyOf(name), name, cfg: { ...c, name }, sug: sg, bw: isBW(c),
-        sets: sg.reps.map(r => ({ w: sg.w ?? '', r, rir: null, done: false })) };
+        sets: sg.reps.map(r => ({ w: sg.w ?? '', r, rir: c.failure ? 0 : null, done: false })) };
     }),
   };
   save(); requestWake(); tab = 'hoy'; render(); scrollTo(0, 0);
@@ -308,18 +315,19 @@ function viewWorkout() {
         <td class="n">${j + 1}</td>
         <td><button class="wbtn" data-a="wpick" data-e="${i}" data-s="${j}" aria-label="${e.bw ? 'Cambiar lastre' : 'Cambiar peso'}, ${wTxt}, ${esc(lbl)}">${e.bw ? (num(s.w) ? '+' + fmtW(num(s.w)) : '<span class="pc">PC</span>') : s.w === '' ? '<span class="muted">lb</span>' : fmtW(num(s.w))}</button></td>
         <td><input inputmode="numeric" data-in="r" data-e="${i}" data-s="${j}" value="${esc(s.r)}" placeholder="reps" aria-label="Repeticiones, ${esc(lbl)}"></td>
-        <td><button class="rir ${s.rir != null ? 'set' : ''}" data-a="rir" data-e="${i}" data-s="${j}" aria-label="Reps en reserva, ${esc(lbl)}: ${rirTxt}">${s.rir == null ? 'RIR' : s.rir >= 3 ? '3+' : s.rir}</button></td>
+        <td><button class="rir ${s.rir != null ? 'set' : ''}${e.cfg.failure && s.rir === 0 ? ' fail' : ''}" data-a="rir" data-e="${i}" data-s="${j}" aria-label="${e.cfg.failure ? 'Al fallo' : 'Reps en reserva'}, ${esc(lbl)}: ${e.cfg.failure && s.rir === 0 ? 'llegó al fallo' : rirTxt}">${s.rir == null ? 'RIR' : e.cfg.failure && s.rir === 0 ? 'F' : s.rir >= 3 ? '3+' : s.rir}</button></td>
         <td><button class="chk" data-a="done" data-e="${i}" data-s="${j}" aria-pressed="${s.done}" aria-label="${s.done ? 'Desmarcar' : 'Marcar'} ${esc(lbl)}">✓</button></td></tr>`;
     }).join('');
     const last = lastSummary(e.key);
     return `<div class="card ex-card">
-      <div class="row between"><h3>${B().challenge?.key === e.key ? '🎯 ' : ''}${esc(e.name)}</h3><span class="pill">${e.cfg.repMin}–${e.cfg.repMax} · ⏱ ${mmss(e.cfg.rest)}</span></div>
+      <div class="row between"><h3>${B().challenge?.key === e.key ? '🎯 ' : ''}${esc(e.name)}</h3><span class="pill">${repTxt(e.cfg)} · ⏱ ${mmss(e.cfg.rest)}</span></div>
+      ${e.cfg.failure ? '<div class="small failnote">🔥 <b>Hasta el fallo:</b> haz reps hasta que no puedas hacer una más con buena técnica. <b>F</b> = llegaste al fallo; toca para cambiarlo a 1, 2 o 3+ reps en reserva.</div>' : ''}
       <div class="sug ${e.sug.type}">${esc(e.sug.msg)}</div>
       ${last ? `<div class="muted small">${esc(last)}</div>` : ''}
       ${warmupHTML(e)}
       ${e.cfg.notes ? `<div class="small" style="margin-top:4px">📝 ${esc(e.cfg.notes)}</div>` : ''}
       ${e.bw ? '<div class="small muted" style="margin-top:4px">💪 Peso corporal: PC = sin peso extra. Toca PC si agregas lastre.</div>' : ''}
-      <table class="sets"><tr><th>#</th><th>${e.bw ? 'Lastre' : 'Libras'}</th><th>Reps</th><th title="Reps en reserva">RIR</th><th></th></tr>${rows}</table>
+      <table class="sets"><tr><th>#</th><th>${e.bw ? 'Lastre' : 'Libras'}</th><th>Reps</th><th title="${e.cfg.failure ? 'F = al fallo' : 'Reps en reserva'}">${e.cfg.failure ? 'Fallo' : 'RIR'}</th><th></th></tr>${rows}</table>
       <div class="row wrap" style="margin-top:8px">
         <button class="btn sm" data-a="addset" data-e="${i}">+ Serie</button>
         <button class="btn sm" data-a="delset" data-e="${i}">− Serie</button>
@@ -534,13 +542,13 @@ function releaseWake() { try { wake && wake.release(); } catch {} wake = null; }
 function viewRoutine() {
   const b = curBlock(), lbl = programLabel();
   const days = S.days.map((d, i) => {
-    const wd = d.weekday != null ? `<span class="pill">${DAYS_ES[d.weekday]}</span>` : '';
+    const wd = d.daily ? '<span class="pill">Todos los días</span>' : d.weekday != null ? `<span class="pill">${DAYS_ES[d.weekday]}</span>` : '';
     const inner = d.kind === 'cardio'
       ? `<p class="small lines" style="margin:8px 0 4px">${esc(d.cardio.desc)}</p><p class="small muted" style="margin:0 0 4px">Duración prevista: ~${d.cardio.mins} min</p>
          <p class="small muted" style="margin:0">${d.cardio.options.map((o, k) => k === b ? `<b style="color:var(--text)">B${k + 1}: ${esc(o)}</b>` : `B${k + 1}: ${esc(o)}`).join(' · ')}</p>`
       : `<ul class="exlist">${d.exercises.map((c, j) => `<li class="tap" data-a="exedit" data-i="${i}" data-j="${j}">
-          <span>${esc(exName(c, b))}${new Set(c.names.filter(Boolean)).size > 1 ? ' <span title="Cambia cada bloque">🔄</span>' : ''}</span>
-          <span class="muted small" style="white-space:nowrap">${c.sets} × ${c.repMin}–${c.repMax} · ${isBW(c, b) ? 'PC' : '+' + fmtW(c.inc)} · ⏱${mmss(c.rest)}</span></li>`).join('')
+          <span>${esc(exName(c, b))}${c.failure ? ' 🔥' : ''}${new Set(c.names.filter(Boolean)).size > 1 ? ' <span title="Cambia cada bloque">🔄</span>' : ''}</span>
+          <span class="muted small" style="white-space:nowrap">${c.sets} × ${repTxt(c)} · ${isBW(c, b) ? 'PC' : '+' + fmtW(c.inc)} · ⏱${mmss(c.rest)}</span></li>`).join('')
           || '<li class="muted small">Sin ejercicios todavía.</li>'}</ul>
         <button class="link" data-a="exadd" data-i="${i}">+ Agregar ejercicio</button>`;
     return `<div class="card"><div class="row between">${wd}<h3 class="grow">${esc(d.name)}</h3>
@@ -550,13 +558,18 @@ function viewRoutine() {
   return `<h1>Mi rutina</h1>
     ${S.program ? `<p style="margin:0"><b>${esc(S.program.name)}</b></p>` : ''}
     ${lbl ? `<p class="small" style="margin:2px 0 8px;color:var(--accent2)">${lbl}</p>` : ''}
-    <p class="muted small">Cada sesión tiene su día de la semana. Los ejercicios con 🔄 cambian cada bloque de ${S.program?.blockWeeks || 3} semanas. Toca un ejercicio para editarlo.</p>
+    <p class="muted small">${S.days.some(d => d.weekday != null) ? `Cada sesión tiene su día de la semana. Los ejercicios con 🔄 cambian cada bloque de ${S.program?.blockWeeks || 3} semanas.` : 'Sin días fijos: en Hoy la app te propone el siguiente día en orden.'}
+      ${S.days.some(d => d.exercises.some(c => c.failure)) ? ' 🔥 = series hasta el fallo.' : ''} Toca un ejercicio para editarlo.</p>
+    ${S.routineNotes ? `<div class="card"><div class="row between"><h3>📝 Notas de la rutina</h3><button class="link" data-a="notesEdit">Editar</button></div>
+      <p class="small muted lines" style="margin:6px 0 0">${esc(S.routineNotes)}</p></div>` : ''}
     ${days || '<div class="card"><p class="muted" style="margin:0">Aún no tienes días. Toca <b>+ Agregar día</b> para crear el primero (por ejemplo, “Pecho y tríceps” el lunes).</p></div>'}
     <button class="btn" style="width:100%" data-a="dayadd">+ Agregar día</button>
     <div class="card" style="margin-top:16px"><h3>Compartir rutina</h3>
       <p class="small muted">Manda tu rutina a un amigo que use Beast, o carga la que te mandaron. Solo viajan los días y ejercicios: nada de tu historial, peso ni fotos.</p>
       <div class="row wrap"><button class="btn" data-a="shareRoutine">📤 Compartir mi rutina</button>
-      <label class="btn">📥 Cargar rutina<input type="file" id="routineIn" accept="application/json,.json" hidden></label></div></div>
+      <label class="btn">📥 Cargar rutina<input type="file" id="routineIn" accept="application/json,.json" hidden></label>
+      <button class="btn" data-a="tplPick">📚 Plantillas</button></div>
+      ${S.routineNotes ? '' : '<button class="link small" data-a="notesEdit" style="margin-top:8px">+ Agregar notas a la rutina</button>'}</div>
     <div class="card" style="margin-top:16px"><h3>¿Cómo sube el peso?</h3><p class="small muted" style="margin-bottom:0">
     <b>Doble progresión.</b> Con el mismo peso buscas +1 rep por serie cada sesión. Cuando completas el tope del rango en <b>todas</b> las series,
     la app sube el peso (+5 lb torso, +10 lb pierna) y vuelves al mínimo. Si dos sesiones seguidas no llegas al mínimo, baja ~10%.
@@ -598,6 +611,7 @@ function exerciseSheet(c, { title, onSave, onDelete, onMove }) {
       <label class="field"><span>Descanso</span><select id="fRest">${restOptions(c.rest)}</select></label>
       <label class="field"><span>Peso inicial</span><input id="fStart" inputmode="decimal" value="${c.startW ?? ''}" placeholder="opcional"></label>
     </div>
+    <label class="row small chkl"><input type="checkbox" id="fFail" ${c.failure ? 'checked' : ''}> 🔥 Hasta el fallo (todas las series)</label>
     <label class="field"><span>Notas (ajuste de máquina, técnica…)</span><textarea id="fNotes" rows="2">${esc(c.notes)}</textarea></label>
     <div class="row wrap">
       <button class="btn primary grow" id="fSave">Guardar</button>
@@ -613,7 +627,7 @@ function exerciseSheet(c, { title, onSave, onDelete, onMove }) {
     const repMin = Math.max(1, Math.round(num($('fMin').value)) || 1);
     onSave({ ...c, names, name: n0, bw, sets: Math.max(1, Math.min(10, Math.round(num($('fSets').value)) || 3)), repMin,
       repMax: Math.max(repMin, Math.round(num($('fMax').value)) || repMin), inc: num($('fInc').value) || 5,
-      rest: +$('fRest').value, startW: $('fStart').value.trim() === '' ? null : num($('fStart').value), notes: $('fNotes').value.trim() });
+      rest: +$('fRest').value, startW: $('fStart').value.trim() === '' ? null : num($('fStart').value), notes: $('fNotes').value.trim(), failure: $('fFail').checked });
     closeSheet();
   };
   if (onDelete) $('fDel').onclick = () => { if (confirm('¿Eliminar este ejercicio de la rutina? Su historial se conserva.')) { onDelete(); closeSheet(); } };
@@ -621,7 +635,7 @@ function exerciseSheet(c, { title, onSave, onDelete, onMove }) {
 }
 function daySheet(i) {
   const d = i == null ? { name: '', weekday: null, kind: 'weights' } : S.days[i];
-  const wdOpts = `<option value="">Sin día fijo</option>` + [1, 2, 3, 4, 5, 6, 0].map(k => `<option value="${k}" ${d.weekday === k ? 'selected' : ''}>${DAYS_ES[k]}</option>`).join('');
+  const wdOpts = `<option value="">Sin día fijo</option><option value="daily" ${d.daily ? 'selected' : ''}>Todos los días</option>` + [1, 2, 3, 4, 5, 6, 0].map(k => `<option value="${k}" ${!d.daily && d.weekday === k ? 'selected' : ''}>${DAYS_ES[k]}</option>`).join('');
   const c = d.cardio || { desc: '', mins: 30, options: ['', '', ''] };
   openSheet(`<h2 style="margin-top:0">${i == null ? 'Nueva sesión' : 'Editar sesión'}</h2>
     <label class="field"><span>Nombre</span><input id="dName" value="${esc(d.name)}" placeholder="Ej. Torso A, Pierna, HIIT…"></label>
@@ -640,9 +654,9 @@ function daySheet(i) {
   $('dKind').onchange = () => $('dCardio').classList.toggle('hidden', $('dKind').value !== 'cardio');
   $('dSave').onclick = () => {
     const name = $('dName').value.trim(); if (!name) return $('dName').focus();
-    const weekday = $('dWd').value === '' ? null : +$('dWd').value, kind = $('dKind').value;
+    const v = $('dWd').value, daily = v === 'daily', weekday = v === '' || daily ? null : +v, kind = $('dKind').value;
     const t = i == null ? { id: uid(), exercises: [] } : S.days[i];
-    Object.assign(t, { name, weekday, kind });
+    Object.assign(t, { name, weekday, daily, kind });
     if (kind === 'cardio') t.cardio = { desc: $('dDesc').value.trim(), mins: Math.round(num($('dMins').value)) || 30,
       options: [0, 1, 2].map(k => $('dOpt' + k).value.trim()) };
     if (i == null) S.days.push(t);
@@ -794,7 +808,7 @@ function viewSettings() {
       Abre esta página en <b>Safari</b> → botón <b>Compartir</b> → <b>Agregar a pantalla de inicio</b>. Se abrirá como una app, a pantalla completa y sin internet.<br><br>
       Tip: pon el teléfono fuera de modo silencio para oír el aviso del descanso. Para tus anillos, abre en el reloj la app Entrenamiento → <b>Fuerza tradicional</b>.</p></div>
     <div class="card"><button class="btn danger" data-a="reset">Borrar todos los datos</button></div>
-    <p class="muted small" style="text-align:center">Beast v3.5</p>`;
+    <p class="muted small" style="text-align:center">Beast v3.6</p>`;
 }
 async function exportData() {
   let photos = []; try { photos = await photoAll(); } catch {}
@@ -863,9 +877,10 @@ document.addEventListener('click', e => {
       }
       save(); render(); break;
     }
-    case 'rir': { const s = a.exercises[ei].sets[si]; s.rir = s.rir == null ? 0 : s.rir >= 3 ? null : s.rir + 1; save(); render(); break; }
+    case 'rir': { const s = a.exercises[ei].sets[si], f = a.exercises[ei].cfg.failure;
+      s.rir = s.rir == null ? 0 : s.rir >= 3 ? (f ? 0 : null) : s.rir + 1; save(); render(); break; }
     case 'addset': { const sets = a.exercises[ei].sets, l = sets[sets.length - 1] || { w: '', r: a.exercises[ei].cfg.repMin };
-      sets.push({ w: l.w, r: l.r, rir: null, done: false }); save(); render(); break; }
+      sets.push({ w: l.w, r: l.r, rir: a.exercises[ei].cfg.failure ? 0 : null, done: false }); save(); render(); break; }
     case 'delset': { const sets = a.exercises[ei].sets; if (sets.length > 1) sets.pop(); save(); render(); break; }
     case 'plates': { const w = a.exercises[ei].sets.find(s => !s.done)?.w ?? a.exercises[ei].sets[0].w;
       openSheet(`<h2 style="margin-top:0">Discos · ${fmtW(num(w))} lb</h2>${platesHTML(w)}<div style="margin-top:14px"><button class="btn" data-a="close">Cerrar</button></div>`); break; }
@@ -881,7 +896,7 @@ document.addEventListener('click', e => {
     case 'restskip': stopRest(); break;
     case 'addex': exerciseSheet({ name: '', names: [''], sets: 3, repMin: 8, repMax: 12, inc: 5, rest: S.settings.rest, notes: '' }, {
       title: 'Agregar ejercicio a este entreno', onSave: c => { const sg = suggest(c);
-        const nm = exName(c); a.exercises.push({ key: keyOf(nm), name: nm, cfg: { ...c, name: nm }, sug: sg, bw: isBW(c), sets: sg.reps.map(r => ({ w: sg.w ?? '', r, rir: null, done: false })) }); save(); render(); } }); break;
+        const nm = exName(c); a.exercises.push({ key: keyOf(nm), name: nm, cfg: { ...c, name: nm }, sug: sg, bw: isBW(c), sets: sg.reps.map(r => ({ w: sg.w ?? '', r, rir: c.failure ? 0 : null, done: false })) }); save(); render(); } }); break;
     case 'finish': finishSheet(); break;
     case 'finishOk': closeSheet(); finishWorkout(); break;
     case 'wpick': weightPicker(ei, si); break;

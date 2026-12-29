@@ -163,3 +163,5 @@ body.setup main { padding-bottom: 40px; }
 .opt { display: block; width: 100%; text-align: left; padding: 12px 14px; margin: 8px 0 0; border-radius: 14px; border: 2px solid var(--line, #2a2a30); background: var(--card2); color: var(--text); }
 .opt b { display: block; font-size: 16px; margin-bottom: 2px; }
 .opt.on { border-color: var(--accent); }
+.rir.fail { background: var(--accent); color: #0d0d0f; border-color: var(--accent); font-weight: 800; }
+.failnote { margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: #ff5a1f1a; border: 1px solid #ff5a1f55; }
