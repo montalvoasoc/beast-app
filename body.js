@@ -55,6 +55,7 @@ function bodyAdvice() {
   const out = [], b = B(), ww = weeklyWeights(), thisMon = +mondayOf(new Date());
   const closed = ww.filter(w => w.mon < thisMon);
   const latest = ww.length ? ww[ww.length - 1].avg : null;
+  if (b.goal > b.start) return gainAdvice(out, b, ww, thisMon);
   if (latest != null && latest <= b.goal) {
     out.push({ type: 'up', msg: `🏁 ¡Llegaste a ${b.goal} lb! Ahora sube 150–200 kcal por semana hasta encontrar tu nuevo mantenimiento.`,
       acts: b.lastAdjust === thisMon ? [] : [['kcal', 175, '+175 kcal esta semana']] });
@@ -67,6 +68,19 @@ function bodyAdvice() {
   }
   const drop = strengthDrop();
   if (drop.length) out.push({ type: 'down', msg: `La fuerza en ${drop.join(' y ')} bajó dos semanas seguidas. Revisa sueño y proteína, y suma ~100 kcal de carbohidratos los días de pierna.` });
+  return out;
+}
+function gainAdvice(out, b, ww, thisMon) { // meta de subir de peso (volumen)
+  const closed = ww.filter(w => w.mon < thisMon), latest = ww.length ? ww[ww.length - 1].avg : null;
+  if (latest != null && latest >= b.goal) out.push({ type: 'up', msg: `🏁 ¡Llegaste a ${b.goal} lb! Mantén las calorías estables o define una meta nueva.` });
+  else if (closed.length >= 3) {
+    const n = closed.length, g1 = closed[n - 1].avg - closed[n - 2].avg, g0 = closed[n - 2].avg - closed[n - 3].avg;
+    if (b.lastAdjust === thisMon) out.push({ type: 'reps', msg: '✔ Ya aplicaste un ajuste esta semana. Dale 2 semanas para ver el efecto.' });
+    else if (g1 > 1) out.push({ type: 'down', msg: `Subiste ${g1.toFixed(1)} lb la semana pasada: más de lo ideal, sería sobre todo grasa.`, acts: [['kcal', -150, '−150 kcal']] });
+    else if (g1 < 0.2 && g0 < 0.2) out.push({ type: 'hold', msg: `Dos semanas casi sin subir (${g0.toFixed(1)} y ${g1.toFixed(1)} lb). Come un poco más:`, acts: [['kcal', 150, '+150 kcal']] });
+  }
+  const drop = strengthDrop();
+  if (drop.length) out.push({ type: 'down', msg: `La fuerza en ${drop.join(' y ')} bajó dos semanas seguidas. Revisa sueño, proteína y calorías.` });
   return out;
 }
 function adviceHTML(list) {
@@ -148,10 +162,11 @@ function viewBody() {
   const b = B(), k = ciDay || dayKey(), lg = b.logs[k] || {};
   const ww = weeklyWeights(), thisMon = +mondayOf(new Date());
   const cur = ww.length ? ww[ww.length - 1].avg : null;
-  const lost = cur != null ? b.start - cur : 0, pct = clamp(lost / (b.start - b.goal) * 100, 0, 100);
+  const dir = b.goal > b.start ? -1 : 1; // 1 = bajar de peso, −1 = subir
+  const lost = cur != null ? (b.start - cur) * dir : 0, pct = b.goal === b.start ? 100 : clamp(lost / Math.abs(b.start - b.goal) * 100, 0, 100);
   const closed = ww.filter(w => w.mon < thisMon);
-  const rate = closed.length >= 2 ? closed[closed.length - 2].avg - closed[closed.length - 1].avg : null;
-  const left = (cur ?? b.start) - b.goal;
+  const rate = closed.length >= 2 ? (closed[closed.length - 2].avg - closed[closed.length - 1].avg) * dir : null;
+  const left = ((cur ?? b.start) - b.goal) * dir;
   const weekLogs = Object.entries(b.logs).filter(([d]) => +mondayOf(parseDay(d)) === thisMon).map(e => e[1]);
   const avgOf = f => { const v = weekLogs.map(x => x[f]).filter(Boolean); return v.length ? v.reduce((a, c) => a + c, 0) / v.length : null; };
   const st = (v, l) => `<div class="stat"><div class="v">${v}</div><div class="l">${l}</div></div>`;
@@ -168,9 +183,9 @@ function viewBody() {
     <div class="card hero"><div class="row between"><h3>${fmtW(b.start)} → ${fmtW(b.goal)} lb</h3><button class="link" data-a="goalEdit">Editar metas</button></div>
       <div class="bar" style="height:10px;background:var(--card2);border-radius:6px;overflow:hidden;margin:10px 0 6px"><div style="height:100%;width:${pct}%;background:var(--accent)"></div></div>
       <div class="row between small">${cur != null
-        ? `<span>Promedio actual <b>${cur.toFixed(1)} lb</b></span><span class="muted">${lost > 0 ? `−${lost.toFixed(1)} lb · ` : ''}${left > 0 ? `Faltan ${left.toFixed(1)} lb` : '¡Meta alcanzada!'}</span>`
+        ? `<span>Promedio actual <b>${cur.toFixed(1)} lb</b></span><span class="muted">${lost > 0 ? `${dir > 0 ? '−' : '+'}${lost.toFixed(1)} lb · ` : ''}${left > 0 ? `Faltan ${left.toFixed(1)} lb` : '¡Meta alcanzada!'}</span>`
         : `<span>Meta: <b>${fmtW(b.goal)} lb</b> · Registra tu primer peso</span>`}</div>
-      ${rate != null ? `<p class="small muted" style="margin:6px 0 0">Semana pasada: ${rate >= 0 ? '−' : '+'}${Math.abs(rate).toFixed(1)} lb · ritmo ideal ~1 lb/semana (0.9–1.8)${rate > 0.2 && left > 0 ? ` · al ritmo actual llegas en ~${Math.ceil(left / rate)} semanas` : ''}</p>` : ''}
+      ${rate != null ? `<p class="small muted" style="margin:6px 0 0">Semana pasada: ${(rate >= 0) === (dir > 0) ? '−' : '+'}${Math.abs(rate).toFixed(1)} lb · ritmo ideal ${dir > 0 ? '~1 lb/semana (0.9–1.8)' : '~0.25–0.5 lb/semana'}${rate > 0.2 && left > 0 ? ` · al ritmo actual llegas en ~${Math.ceil(left / rate)} semanas` : ''}</p>` : ''}
     </div>
     ${adviceHTML(bodyAdvice())}
 

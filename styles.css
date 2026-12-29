@@ -156,3 +156,10 @@ tr.flash td { animation: flashrow 1.8s ease-out; }
 .toast.hidden { display: none !important; }
 .lines { white-space: pre-line; }
 .hidden { display: none !important; }
+
+/* configuración inicial */
+body.setup .tabs { display: none; }
+body.setup main { padding-bottom: 40px; }
+.opt { display: block; width: 100%; text-align: left; padding: 12px 14px; margin: 8px 0 0; border-radius: 14px; border: 2px solid var(--line, #2a2a30); background: var(--card2); color: var(--text); }
+.opt b { display: block; font-size: 16px; margin-bottom: 2px; }
+.opt.on { border-color: var(--accent); }
