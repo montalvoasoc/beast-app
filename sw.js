@@ -1,15 +1,11 @@
-// Primero intenta internet (para tener siempre la última versión); sin conexión usa la copia guardada.
-const CACHE = 'beast-v10';
-const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'body.js', 'setup.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
-self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))); self.skipWaiting(); });
-self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
-});
+// Copia completa y versionada de la app: se descarga entera o no se activa. Funciona sin conexión.
+const V = '40', CACHE = 'beast-v' + V;
+const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
+  ...['styles.css', 'splash.js', 'ui.js', 'exercises.js', 'storage.js', 'analytics.js', 'charts.js', 'body.js', 'workout.js', 'progress.js', 'routine.js', 'setup.js', 'app.js'].map(f => f + '?v=' + V)];
+self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())); });
+self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('beast-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
-  e.respondWith(
-    fetch(e.request, { cache: 'no-cache' })
-      .then(r => { if (r.ok) { const c = r.clone(); caches.open(CACHE).then(k => k.put(e.request, c)); } return r; })
-      .catch(() => caches.match(e.request, { ignoreSearch: true }))
-  );
+  const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin) return;
+  // la página siempre sale con los archivos de su misma versión; si algo falta en la copia, va a la red
+  e.respondWith(caches.open(CACHE).then(c => c.match(e.request.mode === 'navigate' ? 'index.html' : e.request, { ignoreSearch: e.request.mode === 'navigate' })).then(r => r || fetch(e.request)));
 });

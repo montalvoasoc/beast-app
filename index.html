@@ -2,9 +2,9 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Beast</title>
-  <meta name="theme-color" content="#0d0d0f">
+  <meta name="theme-color" content="#090B0D">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -12,27 +12,34 @@
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=10">
+  <link rel="stylesheet" href="styles.css?v=40">
 </head>
 <body>
-  <header class="top">
-    <div class="brand">BEAST</div>
+  <div id="splash" class="splash" aria-hidden="true"><i class="spl"></i><div class="spm"></div></div>
+  <script src="splash.js?v=40"></script>
+  <header class="top" id="top">
+    <div id="brand"></div>
     <div id="topRight"></div>
   </header>
+  <div id="saveBad" class="savebad hidden" role="alert"></div>
   <main id="view"></main>
-  <div id="timer" class="timer hidden"></div>
-  <nav class="tabs">
-    <button data-a="tab" data-tab="hoy"><span class="ico">🏋️</span>Hoy</button>
-    <button data-a="tab" data-tab="rutina"><span class="ico">📋</span>Rutina</button>
-    <button data-a="tab" data-tab="cuerpo"><span class="ico">⚖️</span>Cuerpo</button>
-    <button data-a="tab" data-tab="progreso"><span class="ico">📈</span>Progreso</button>
-    <button data-a="tab" data-tab="ajustes"><span class="ico">⚙️</span>Ajustes</button>
-  </nav>
+  <div id="timer" class="timer hidden" aria-label="Descanso"></div>
+  <nav class="tabs" id="nav" aria-label="Secciones"><i id="navInd"></i></nav>
   <div id="sheet" class="sheet hidden"></div>
-  <div id="toast" class="toast hidden"></div>
-  <div class="rotate" aria-hidden="true"><div style="font-size:56px">📱</div><p><b>Gira el teléfono a vertical</b></p><p class="small muted">Beast está hecha para usarse en vertical.</p></div>
-  <script src="body.js?v=10"></script>
-  <script src="setup.js?v=10"></script>
-  <script src="app.js?v=10"></script>
+  <div id="restFull" class="restfull hidden"></div>
+  <div id="ask" class="ask hidden"></div>
+  <div id="pr" class="pr hidden"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <script src="ui.js?v=40"></script>
+  <script src="exercises.js?v=40"></script>
+  <script src="storage.js?v=40"></script>
+  <script src="analytics.js?v=40"></script>
+  <script src="charts.js?v=40"></script>
+  <script src="body.js?v=40"></script>
+  <script src="workout.js?v=40"></script>
+  <script src="progress.js?v=40"></script>
+  <script src="routine.js?v=40"></script>
+  <script src="setup.js?v=40"></script>
+  <script src="app.js?v=40"></script>
 </body>
 </html>
