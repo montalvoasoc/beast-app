@@ -1,0 +1,59 @@
+const { test, ok, eq, run, base, history, activeFrom, key, DAY } = require('./lib');
+const day = exs => { const s = base('v36-beast'); delete s.needsSetup; s.program = null; s.days = [{ id: 'd1', name: 'Prueba', weekday: null, kind: 'weights', exercises: exs.map((e, i) => ({ id: 'e' + i, names: [e[0]], name: e[0], sets: e[1] || 3, repMin: e[2] || 8, repMax: e[3] || 12, inc: 5, rest: 90, notes: '', ...e[4] })) }]; return s; };
+const start = async p => { await p.act('start'); await p.waitForSelector('#exs'); };
+const pickW = async (p, v) => { await p.locator('.next .cell').first().click(); await p.evaluate(v => { const w = $('wheel'); w._set(w._vals.indexOf(v)); }, v); await p.act('wapply'); };
+test('una serie se marca con un toque; el descanso empieza y sobrevive a recargar', async open => {
+  const p = await open({ data: day([['Barbell Bench Press'], ['Lat Pulldown']]) }); await start(p); await pickW(p, 100); await p.locator('.next .chk').click(); let s = await p.state(); eq([s.active.exercises[0].sets[0].done, s.active.exercises[0].sets[0].w, s.active.exercises[0].sets[2].w], [true, 100, 100]); ok(s.active.restEnd > Date.now() + 80e3);
+  await p.reload(); ok(await p.locator('#timer:visible').count()); eq(await p.locator('.srow.done').count(), 1);
+});
+test('doble toque rápido no desmarca la serie', async open => {
+  const p = await open({ data: day([['Push-Up']]) }); await start(p); await p.evaluate(() => { const b = () => document.querySelector('[data-row="0-0"] .chk').click(); b(); b(); }); eq((await p.state()).active.exercises[0].sets.map(s => s.done), [true, false, false]);
+});
+test('descanso: exacto al volver del segundo plano, tiempo excedido y botones', async open => {
+  const t0 = new Date('2026-06-10T18:00:00Z'), p = await open({ data: day([['Push-Up']]), now: t0 }); await start(p); await p.locator('.next .chk').click(); eq(await p.locator('#timer [data-t=val]').textContent(), '1:30'); await p.act('rest+', '[data-v="15"]'); eq(await p.locator('#timer [data-t=val]').textContent(), '1:45'); await p.act('rest+', '[data-v="-15"]');
+  await p.clock.setSystemTime(new Date(+t0 + 50e3)); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); ok(/^0:(39|40|41)$/.test(await p.locator('#timer [data-t=val]').textContent()), 'cuenta exacta');
+  await p.clock.setSystemTime(new Date(+t0 + 132e3)); await p.evaluate(() => tick()); ok(/^\+00:4[1-3]$/.test(await p.locator('#timer [data-t=val]').textContent())); eq(await p.locator('#timer [data-t=lbl]').textContent(), 'DESCANSO COMPLETADO'); await p.act('restBig', '[data-v="1"]'); ok(await p.locator('#restFull:visible').count()); await p.click('#restFull [data-a=restskip]'); ok(!(await p.locator('#timer:visible').count()));
+});
+test('cambiar ejercicio antes de empezar: nombre y peso propios, rutina intacta', async open => {
+  const d = day([['Barbell Bench Press', 3]]); d.sessions = [{ id: 'z', dayId: 'd1', dayName: 'Prueba', start: Date.now() - 5 * DAY, end: Date.now() - 5 * DAY + 3e6, exercises: [{ key: 'machine chest press', name: 'Machine Chest Press', bw: false, sets: [{ w: 140, r: 10, rir: null }] }] }];
+  const p = await open({ data: d }); await start(p); await p.act('swap'); await p.act('swapTo', '[data-n="Machine Chest Press"]'); const s = await p.state(); eq([s.active.exercises.length, s.active.exercises[0].name, s.active.exercises[0].sets.length, s.active.exercises[0].sets[0].w], [1, 'Machine Chest Press', 3, 140]); eq(s.days[0].exercises[0].names, ['Barbell Bench Press']);
+});
+test('cambiar con series hechas: lo hecho se conserva, lo pendiente cambia y se puede volver', async open => {
+  const p = await open({ data: day([['Barbell Bench Press', 4]]) }); await start(p); await pickW(p, 135); await p.locator('.next .chk').click(); await p.waitForTimeout(400); await p.locator('.next .chk').click(); await p.act('swap'); await p.act('swapTo', '[data-n="Push-Up"]'); let e = (await p.state()).active.exercises; eq(e.map(x => [x.name, x.sets.length, x.sets.filter(s => s.done).length]), [['Barbell Bench Press', 2, 2], ['Push-Up', 2, 0]]); eq(e[1].res, 'bodyweight');
+  await p.act('swap'); await p.act('swapTo', '[data-n="Barbell Bench Press"]'); e = (await p.state()).active.exercises; eq(e.map(x => [x.name, x.sets.length, x.sets.filter(s => s.done).length, x.sets[3].w]), [['Barbell Bench Press', 4, 2, 135]]);
+});
+test('alternativas: buscar, filtrar por equipo y crear una propia', async open => {
+  const p = await open({ data: day([['Barbell Bench Press']]) }); await start(p); await p.act('swap'); await p.fill('#swQ', 'incline'); ok(await p.locator('#swL .alt').count() > 1); await p.fill('#swQ', ''); await p.act('swEquip', '[data-v="cable"]'); const l = await p.locator('#swL .alt small').allTextContents(); ok(l.length && l.every(x => /Cable/i.test(x)), l.join('|'));
+  await p.act('customNew'); await p.fill('#cuN', 'Kettlebell Floor Press'); await p.click('#cuOk'); const s = await p.state(); eq(s.active.exercises[0].name, 'Kettlebell Floor Press'); eq(s.customEx.length, 1);
+});
+test('posponer con deshacer', async open => {
+  const p = await open({ data: day([['Barbell Bench Press'], ['Lat Pulldown']]) }); await start(p); await p.act('exopts'); await p.act('postpone'); eq((await p.state()).active.exercises.map(e => e.name), ['Lat Pulldown', 'Barbell Bench Press']); await p.click('.tbtn'); eq((await p.state()).active.exercises[0].name, 'Barbell Bench Press');
+});
+test('finalizar parcial guarda solo lo marcado y no inventa', async open => {
+  const p = await open({ data: day([['Push-Up', 3], ['Lat Pulldown', 3]]) }); await start(p); await p.act('finish'); ok(await p.locator('text=Aún no marcaste ninguna serie').count()); await p.act('close', '.btn'); await p.locator('.next .chk').click(); await p.act('finish'); await p.act('finishOk'); const s = (await p.state()).sessions[0]; eq([s.partial, s.planned, s.exercises.length, s.exercises[0].sets.length], [true, 6, 1, 1]); ok(await p.locator('text=ENTRENO PARCIAL GUARDADO').count()); await p.act('finClose'); ok(await p.locator('text=PARCIAL GUARDADO HOY').count(), 'sin invitación a repetir'); eq(await p.locator('[data-a=start]:visible').count(), 0);
+});
+test('tipos: peso corporal, lastre, asistido, segundos y unilateral', async open => {
+  const p = await open({ data: day([['Pull-Up', 1], ['Assisted Pull-Up', 1], ['Plank', 1, 20, 45], ['Bulgarian Split Squat', 1]]) }); const k = await p.evaluate(() => S.days[0].exercises.map(c => { const k = kindOf(c, 0); return [k.res, k.unit, !!k.side]; })); eq(k, [['bodyweight', 'reps', false], ['assisted', 'reps', false], ['bodyweight', 'seconds', false], ['external', 'reps', true]]);
+  await start(p); eq(await p.locator('.next .cell').first().textContent(), 'PC'); await pickW(p, 25); eq(await p.locator('.next .cell').first().textContent(), '+25'); await p.locator('.next .chk').click(); await p.waitForTimeout(200); await p.locator('.next .chk').click(); ok(/asistencia/.test(await p.locator('#toast').textContent()), 'sin libras no se marca'); await pickW(p, 40); await p.locator('.next .chk').click(); await p.waitForTimeout(200); await p.locator('.next .chk').click(); await p.waitForTimeout(200); await pickW(p, 30); await p.locator('.next .chk').click(); await p.act('finish'); await p.waitForSelector('.fin').catch(async () => { throw new Error(JSON.stringify((await p.state()).active?.exercises.map(e => [e.name, e.sets]))); }); const s = (await p.state()).sessions[0]; eq(s.exercises.map(e => [e.res, e.unit, e.sets[0].w]), [['bodyweight', 'reps', 25], ['assisted', 'reps', 40], ['bodyweight', 'seconds', 0], ['external', 'reps', 30]]);
+  eq(await p.evaluate(() => sessionStats(S.sessions[0]).vol), 30 * s.exercises[3].sets[0].r, 'volumen solo externo');
+});
+test('doble progresión: sube, sostiene, baja; asistido quita; segundos suma', async open => {
+  const p = await open({ data: day([['Barbell Bench Press', 3]]) }); const r = await p.evaluate(() => { const T = Date.now(), se = (n, sets, i, x = {}) => ({ id: 'h' + i, dayId: 'd1', dayName: 'x', start: T - i * 864e5, end: T - i * 864e5, exercises: [{ key: keyOf(n), name: n, bw: false, ...x, sets }] }), S3 = (w, r) => [r, r, r].map(q => ({ w, r: q, rir: 1 })), f = (n, l, c = {}, x) => { S.sessions = l.map((q, i) => se(n, q, l.length - i, x)); return suggest({ names: [n], name: n, sets: 3, repMin: 8, repMax: 12, inc: 5, rest: 90, ...c }, 0, ''); };
+    return [f('Barbell Bench Press', [S3(100, 12)]), f('Barbell Bench Press', [S3(100, 9)]), f('Barbell Bench Press', [S3(100, 6), S3(100, 6)]), f('Assisted Pull-Up', [S3(60, 12)], {}, { res: 'assisted', unit: 'reps' }), f('Plank', [S3(0, 30)], { repMin: 20, repMax: 45 }, { bw: true, res: 'bodyweight', unit: 'seconds' })].map(s => [s.w, s.type, s.reps[0]]); });
+  eq(r[0].slice(0, 2), [105, 'up']); eq(r[1], [100, 'reps', 10]); eq(r[2].slice(0, 2), [90, 'down']); eq(r[3][0], 55); ok(r[4][2] > 30);
+});
+test('récord: tarjeta al superar una marca y no en la primera vez', async open => {
+  const d = day([['Barbell Bench Press', 2]]), p = await open({ data: d }); await start(p); await pickW(p, 100); await p.locator('.next .chk').click(); ok(!(await p.locator('#pr:visible').count()), 'primera vez no es récord'); await p.act('finish'); await p.act('finishOk'); await p.act('finClose'); await p.act('again'); await p.click('#askOk'); await p.waitForSelector('#exs'); await pickW(p, 120); await p.locator('.next .chk').click(); ok(await p.locator('#pr:visible').count(), 'tarjeta de récord'); await p.act('finish'); await p.act('finishOk'); ok(await p.locator('.card.gold').count());
+});
+test('cambiar de pestaña durante el entreno no pierde nada', async open => {
+  const p = await open({ data: day([['Push-Up', 3]]) }); await start(p); await p.locator('.next .cell').nth(1).fill('17'); for (const t of ['rutina', 'cuerpo', 'progreso', 'ajustes', 'hoy']) await p.tab(t); eq(await p.locator('.next input').inputValue(), '17'); ok(await p.locator('#elapsed').count()); await p.tab('hoy'); ok(await p.locator('text=CONTINUAR ENTRENAMIENTO').count()); await p.act('resume'); ok(await p.locator('#exs').count());
+});
+test('otro gimnasio: sustituye sin cambiar la rutina y separa las máquinas', async open => {
+  const p = await open({ data: day([['Barbell Bench Press', 2], ['Lat Pulldown', 2]]) }); await p.act('gym'); await p.fill('#gyN', 'Hotel'); await p.act('gymEq', '[data-v="barbell"]'); const o = await p.locator('[data-gym="0"] option').nth(1).textContent(); await p.selectOption('[data-gym="0"]', { label: o }); await p.act('gymGo'); await p.waitForSelector('#exs'); const s = await p.state(); eq([s.active.gym, s.active.exercises[0].name, s.days[0].exercises[0].name], ['Hotel', o, 'Barbell Bench Press']);
+  const r = await p.evaluate(() => { const k = classify('Lat Pulldown'); S.sessions = [{ id: 'g', dayId: 'd1', dayName: 'x', gym: 'Hotel', start: Date.now() - 9e7, end: Date.now() - 9e7, exercises: [{ key: 'lat pulldown', name: 'Lat Pulldown', bw: false, ...pickKind(k), sets: [{ w: 200, r: 8 }] }] }]; return [comparable('lat pulldown', k, '').length, comparable('lat pulldown', k, 'Hotel').length]; }); eq(r, [0, 1]);
+});
+test('cardio: cronómetro, registro directo y cardio diario fuera de la meta', async open => {
+  const d = base('v36-manunis'); delete d.needsSetup; const p = await open({ data: d }); await p.act('cardioStart'); await p.waitForSelector('#elapsed2'); await p.act('cardioEnd'); let s = await p.state(); eq([s.sessions[0].kind, s.sessions[0].daily], ['cardio', true]); eq(await p.evaluate(() => weekInfo(+mondayOf(new Date())).done), 0);
+});
+test('hasta el fallo: F por defecto', async open => { const p = await open({ data: day([['Push-Up', 2, 8, 12, { failure: true }]]) }); await start(p); eq(await p.locator('.next .rir').textContent(), 'F'); await p.act('rir'); eq(await p.locator('.next .rir').textContent(), '1'); });
+run();
