@@ -104,7 +104,7 @@ const MUSCLE_BACK = {
   calves: ['M43 156c-4 9-3 19 1 28 4 2 7 0 8-4 2-8 2-17 0-25-3 2-6 3-9 1z'],
 };
 function muscleMap(counts) { // counts: {musculo: {d, s}}
-  const max = Math.max(1, ...Object.values(counts).map(c => c.d + c.s * 0.25));
+  const max = Math.max(1, ...Object.keys(MUSCLES).map(m => counts[m] ? counts[m].d + counts[m].s * 0.25 : 0));
   const side = (M, label) => `<svg viewBox="0 0 120 242" role="group" aria-label="Vista ${label}">
     <g class="fig"><path d="${FIG}"/><path d="${FIG}" transform="matrix(-1 0 0 1 120 0)"/></g>
     ${Object.entries(M).map(([m, ps]) => { const c = counts[m] || { d: 0, s: 0 }, v = (c.d + c.s * 0.25) / max, on = c.d + c.s > 0;
